@@ -7,7 +7,7 @@ struct ContentView: View {
 
     @State private var searchText = ""
     @State private var isShowingPairingImporter = false
-    @State private var isShowingScriptImporter = false
+    @State private var isShowingScripts = false
     @State private var isShowingConnectionSettings = false
     @State private var importError: String?
 
@@ -80,11 +80,11 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        isShowingScriptImporter = true
+                        isShowingScripts = true
                     } label: {
                         Image(systemName: "doc.text")
                     }
-                    .accessibilityLabel("Import JavaScript script")
+                    .accessibilityLabel("Manage JavaScript scripts")
 
                     Button {
                         isShowingPairingImporter = true
@@ -115,23 +115,8 @@ struct ContentView: View {
             .sheet(isPresented: $isShowingConnectionSettings) {
                 ConnectionSettingsView()
             }
-            .fileImporter(
-                isPresented: $isShowingScriptImporter,
-                allowedContentTypes: [UTType(filenameExtension: "js") ?? .plainText],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    do {
-                        _ = try ScriptStore.importScript(from: url)
-                        importError = nil
-                    } catch {
-                        importError = error.localizedDescription
-                    }
-                case .failure(let error):
-                    importError = error.localizedDescription
-                }
+            .sheet(isPresented: $isShowingScripts) {
+                ScriptLibraryView()
             }
             .fileImporter(
                 isPresented: $isShowingPairingImporter,
