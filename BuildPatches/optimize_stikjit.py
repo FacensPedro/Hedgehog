@@ -41,11 +41,12 @@ new = """        for batchStart in stride(from: 0, to: pageCount, by: Self.comma
                 pageCount: commandsInBatch
             )
 
+            let byteCount = UInt(commandBuffer.count)
             let sendError = commandBuffer.withUnsafeBytes { rawBuffer -> UnsafeMutablePointer<IdeviceFfiError>? in
                 guard let base = rawBuffer.bindMemory(to: UInt8.self).baseAddress else {
                     return nil
                 }
-                return debug_proxy_send_raw(debugProxy, base, UInt(commandBuffer.count))
+                return debug_proxy_send_raw(debugProxy, base, byteCount)
             }
             if let sendError {
                 recordExecutionError(IdeviceFFI.consume(sendError, fallback: "debug_proxy_send_raw"))
