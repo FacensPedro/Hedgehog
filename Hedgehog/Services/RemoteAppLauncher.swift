@@ -3,19 +3,18 @@ import Foundation
 @_implementationOnly import idevice
 
 enum RemoteAppLauncher {
-    private static let deviceAddress = "10.7.0.1"
-
     static func launch(
         bundleIdentifier: String,
         pairingFile: URL,
+        endpoint: DeviceConnectionEndpoint,
         startSuspended: Bool = true,
         killExisting: Bool = false
     ) throws -> Int32 {
-        guard !bundleIdentifier.isEmpty else {
+        guard isValidBundleIdentifier(bundleIdentifier) else {
             throw RemoteLaunchError.invalidBundleIdentifier
         }
 
-        return try withRemoteServer(pairingFile: pairingFile) { remoteServer in
+        return try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { _, _, remoteServer in
             var processControl: OpaquePointer?
             try checkFFI(
                 process_control_new(remoteServer, &processControl),
@@ -51,17 +50,26 @@ enum RemoteAppLauncher {
         }
     }
 
-    static func launchWithoutDebug(bundleIdentifier: String, pairingFile: URL) throws -> Int32 {
+    static func launchWithoutDebug(
+        bundleIdentifier: String,
+        pairingFile: URL,
+        endpoint: DeviceConnectionEndpoint
+    ) throws -> Int32 {
         try launch(
             bundleIdentifier: bundleIdentifier,
             pairingFile: pairingFile,
+            endpoint: endpoint,
             startSuspended: false,
             killExisting: true
         )
     }
 
-    static func killProcess(target: StikDebugKillTarget, pairingFile: URL) throws {
-        try withRemoteServer(pairingFile: pairingFile) { adapter, handshake, _ in
+    static func killProcess(
+        target: StikDebugKillTarget,
+        pairingFile: URL,
+        endpoint: DeviceConnectionEndpoint
+    ) throws {
+        try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { adapter, handshake, _ in
             var appService: OpaquePointer?
             try checkFFI(
                 app_service_connect_rsd(adapter, handshake, &appService),
@@ -97,9 +105,13 @@ enum RemoteAppLauncher {
         }
     }
 
-    private static func resolveProcessID(named name: String, appService: OpaquePointer) throws -> UInt32 {
+    private static func resolveProcessID(
+        named name: String,
+        appService: OpaquePointer
+    ) throws -> UInt32 {
         let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedName.isEmpty else {
+        guard !normalizedName.isEmpty,
+              normalizedName == (normalizedName as NSString).lastPathComponent else {
             throw RemoteLaunchError.invalidProcessName
         }
 
@@ -119,39 +131,48 @@ enum RemoteAppLauncher {
             throw RemoteLaunchError.processNotFound(normalizedName)
         }
 
-        var matches: [UInt32] = []
-        matches.reserveCapacity(2)
-
+        var matchedPID: UInt32?
         for index in 0..<Int(count) {
             guard let executableURL = processes[index].executable_url,
                   let path = String(validatingUTF8: executableURL) else { continue }
 
-            let processName = URL(string: path)?.lastPathComponent
-                ?? (path as NSString).lastPathComponent
+            let processName: String
+            if let fileURL = URL(string: path), fileURL.isFileURL {
+                processName = fileURL.lastPathComponent
+            } else {
+                processName = (path as NSString).lastPathComponent
+            }
+
             guard processName == normalizedName else { continue }
-            matches.append(processes[index].pid)
-            if matches.count > 1 { break }
+            guard matchedPID == nil else {
+                throw RemoteLaunchError.ambiguousProcessName(normalizedName)
+            }
+            matchedPID = processes[index].pid
         }
 
-        guard let pid = matches.first else {
+        guard let matchedPID else {
             throw RemoteLaunchError.processNotFound(normalizedName)
         }
-        guard matches.count == 1 else {
-            throw RemoteLaunchError.ambiguousProcessName(normalizedName)
-        }
-        return pid
+        return matchedPID
     }
 
     private static func withRemoteServer<T>(
         pairingFile: URL,
+        endpoint: DeviceConnectionEndpoint,
         _ body: (OpaquePointer, OpaquePointer, OpaquePointer) throws -> T
     ) throws -> T {
-        let rsdPort = RemotePairingPortResolver.resolve(fallback: 49152, timeout: 5)
+        guard endpoint.port > 0, DeviceConnectionSettings.isValidIPv4(endpoint.address) else {
+            throw RemoteLaunchError.invalidDeviceAddress
+        }
 
         var pairingHandle: OpaquePointer?
-        try checkFFI(pairingFile.path.withCString {
+        if let pairingError = pairingFile.path.withCString({
             rp_pairing_file_read($0, &pairingHandle)
-        }, fallback: "Could not read the pairing file")
+        }) {
+            let detail = consume(error: pairingError, fallback: "Could not read the pairing file")
+            rp_pairing_file_free(pairingHandle)
+            throw RemoteLaunchError.device(detail)
+        }
         guard let pairingHandle else {
             throw RemoteLaunchError.invalidPairingFile
         }
@@ -160,9 +181,9 @@ enum RemoteAppLauncher {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = rsdPort.bigEndian
+        address.sin_port = endpoint.port.bigEndian
 
-        guard deviceAddress.withCString({
+        guard endpoint.address.withCString({
             inet_pton(AF_INET, $0, &address.sin_addr)
         }) == 1 else {
             throw RemoteLaunchError.invalidDeviceAddress
@@ -170,29 +191,33 @@ enum RemoteAppLauncher {
 
         var adapter: OpaquePointer?
         var handshake: OpaquePointer?
-        try checkFFI(
-            "StikDebug".withCString { hostname in
-                withUnsafePointer(to: &address) { pointer in
-                    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                        tunnel_create_rppairing(
-                            $0,
-                            socklen_t(MemoryLayout<sockaddr_in>.stride),
-                            hostname,
-                            pairingHandle,
-                            nil,
-                            nil,
-                            &adapter,
-                            &handshake
-                        )
-                    }
+        let tunnelError = "StikDebug".withCString { hostname in
+            withUnsafePointer(to: &address) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    tunnel_create_rppairing(
+                        $0,
+                        socklen_t(MemoryLayout<sockaddr_in>.stride),
+                        hostname,
+                        pairingHandle,
+                        nil,
+                        nil,
+                        &adapter,
+                        &handshake
+                    )
                 }
-            },
-            fallback: "Could not create the iDevice RSD tunnel"
-        )
+            }
+        }
+
+        if let tunnelError {
+            let detail = consume(error: tunnelError, fallback: "Could not create the iDevice RSD tunnel")
+            rsd_handshake_free(handshake)
+            adapter_free(adapter)
+            throw RemoteLaunchError.device(detail)
+        }
 
         guard let adapter, let handshake else {
-            if let handshake { rsd_handshake_free(handshake) }
-            if let adapter { adapter_free(adapter) }
+            rsd_handshake_free(handshake)
+            adapter_free(adapter)
             throw RemoteLaunchError.tunnelUnavailable
         }
         defer {
@@ -201,10 +226,11 @@ enum RemoteAppLauncher {
         }
 
         var remoteServer: OpaquePointer?
-        try checkFFI(
-            remote_server_connect_rsd(adapter, handshake, &remoteServer),
-            fallback: "Could not connect to the iDevice remote server"
-        )
+        if let serverError = remote_server_connect_rsd(adapter, handshake, &remoteServer) {
+            let detail = consume(error: serverError, fallback: "Could not connect to the iDevice remote server")
+            remote_server_free(remoteServer)
+            throw RemoteLaunchError.device(detail)
+        }
         guard let remoteServer else {
             throw RemoteLaunchError.remoteServerUnavailable
         }
@@ -213,13 +239,23 @@ enum RemoteAppLauncher {
         return try body(adapter, handshake, remoteServer)
     }
 
-    private static func withRemoteServer<T>(
-        pairingFile: URL,
-        _ body: (OpaquePointer) throws -> T
-    ) throws -> T {
-        try withRemoteServer(pairingFile: pairingFile) { _, _, remoteServer in
-            try body(remoteServer)
+    private static func isValidBundleIdentifier(_ value: String) -> Bool {
+        guard !value.isEmpty, value.count <= 255 else { return false }
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count >= 2 else { return false }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+        return parts.allSatisfy { part in
+            !part.isEmpty && part.unicodeScalars.allSatisfy(allowed.contains)
         }
+    }
+
+    private static func consume(
+        error: UnsafeMutablePointer<IdeviceFfiError>,
+        fallback: String
+    ) -> String {
+        let detail = error.pointee.message.flatMap { String(validatingUTF8: $0) } ?? fallback
+        idevice_error_free(error)
+        return detail.isEmpty ? fallback : detail
     }
 
     private static func checkFFI(
@@ -227,9 +263,7 @@ enum RemoteAppLauncher {
         fallback: String
     ) throws {
         guard let error else { return }
-        let detail = error.pointee.message.flatMap { String(validatingUTF8: $0) } ?? fallback
-        idevice_error_free(error)
-        throw RemoteLaunchError.device(detail.isEmpty ? fallback : detail)
+        throw RemoteLaunchError.device(consume(error: error, fallback: fallback))
     }
 }
 
@@ -255,11 +289,11 @@ private enum RemoteLaunchError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidBundleIdentifier:
-            return "The application bundle identifier is empty."
+            return "The application bundle identifier is invalid."
         case .invalidPairingFile:
             return "The pairing file is missing or invalid."
         case .invalidDeviceAddress:
-            return "The configured iDevice address is invalid."
+            return "The configured iDevice address or Remote Pairing port is invalid."
         case .tunnelUnavailable:
             return "The iDevice tunnel was created without valid handles."
         case .remoteServerUnavailable:
@@ -271,7 +305,7 @@ private enum RemoteLaunchError: LocalizedError {
         case .invalidProcessIdentifier:
             return "The iDevice returned an invalid process identifier."
         case .invalidProcessName:
-            return "A process name is required."
+            return "A single process executable name is required."
         case .processNotFound(let name):
             return "No running process named \(name) was found."
         case .ambiguousProcessName(let name):
