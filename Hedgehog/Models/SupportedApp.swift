@@ -1,7 +1,7 @@
 import Foundation
 
 struct SupportedApp: Identifiable, Hashable {
-    let id = UUID()
+    var id: String { bundleIdentifier }
     let name: String
     let bundleIdentifier: String
     let urlScheme: String
