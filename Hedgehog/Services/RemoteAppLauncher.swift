@@ -16,10 +16,11 @@ enum RemoteAppLauncher {
 
         return try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { _, _, remoteServer in
             var processControl: OpaquePointer?
-            try checkFFI(
-                process_control_new(remoteServer, &processControl),
-                fallback: "Could not open iDevice process control"
-            )
+            if let error = process_control_new(remoteServer, &processControl) {
+                let message = consume(error: error, fallback: "Could not open iDevice process control")
+                process_control_free(processControl)
+                throw RemoteLaunchError.device(message)
+            }
             guard let processControl else {
                 throw RemoteLaunchError.processControlUnavailable
             }
@@ -71,10 +72,11 @@ enum RemoteAppLauncher {
     ) throws {
         try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { adapter, handshake, _ in
             var appService: OpaquePointer?
-            try checkFFI(
-                app_service_connect_rsd(adapter, handshake, &appService),
-                fallback: "Could not open iDevice AppService"
-            )
+            if let error = app_service_connect_rsd(adapter, handshake, &appService) {
+                let message = consume(error: error, fallback: "Could not open iDevice AppService")
+                app_service_free(appService)
+                throw RemoteLaunchError.device(message)
+            }
             guard let appService else {
                 throw RemoteLaunchError.appServiceUnavailable
             }
@@ -117,10 +119,13 @@ enum RemoteAppLauncher {
 
         var processes: UnsafeMutablePointer<ProcessTokenC>?
         var count: UInt = 0
-        try checkFFI(
-            app_service_list_processes(appService, &processes, &count),
-            fallback: "Could not list running iDevice processes"
-        )
+        if let error = app_service_list_processes(appService, &processes, &count) {
+            let message = consume(error: error, fallback: "Could not list running iDevice processes")
+            if let processes {
+                app_service_free_process_list(processes, count)
+            }
+            throw RemoteLaunchError.device(message)
+        }
         defer {
             if let processes {
                 app_service_free_process_list(processes, count)
