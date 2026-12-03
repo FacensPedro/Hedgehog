@@ -78,7 +78,7 @@ enum ScriptStore {
         }
 
         guard requestedName == URL(fileURLWithPath: requestedName).lastPathComponent,
-              requestedName.pathExtension.caseInsensitiveCompare("js") == .orderedSame else {
+              URL(fileURLWithPath: requestedName).pathExtension.caseInsensitiveCompare("js") == .orderedSame else {
             throw ScriptStoreError.invalidName
         }
 
@@ -111,7 +111,7 @@ enum ScriptStore {
 
     static func removeScript(named name: String) throws {
         guard name == URL(fileURLWithPath: name).lastPathComponent,
-              name.pathExtension.caseInsensitiveCompare("js") == .orderedSame else {
+              URL(fileURLWithPath: name).pathExtension.caseInsensitiveCompare("js") == .orderedSame else {
             throw ScriptStoreError.invalidName
         }
         let url = directoryURL.appendingPathComponent(name)
