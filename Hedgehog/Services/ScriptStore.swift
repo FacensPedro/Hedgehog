@@ -60,12 +60,8 @@ enum ScriptStore {
         scriptDataBase64: String?
     ) throws -> StikJIT.Script {
         if let encoded = scriptDataBase64 {
-            guard encoded.utf8.count <= maximumScriptBytes * 2,
-                  let data = Data(base64Encoded: encoded),
-                  !data.isEmpty,
-                  data.count <= maximumScriptBytes,
-                  let source = String(data: data, encoding: .utf8),
-                  !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard !encoded.isEmpty,
+                  encoded.utf8.count <= maximumScriptBytes * 2 else {
                 throw ScriptStoreError.invalidEncodedScript
             }
             return .customBase64(encoded)
@@ -96,12 +92,6 @@ enum ScriptStore {
             throw ScriptStoreError.notFound(requestedName)
         }
 
-        let data = try Data(contentsOf: scriptURL, options: .mappedIfSafe)
-        guard data.count <= maximumScriptBytes,
-              let source = String(data: data, encoding: .utf8),
-              !source.isEmpty else {
-            throw ScriptStoreError.invalidContent
-        }
         return .custom(scriptURL)
     }
 
