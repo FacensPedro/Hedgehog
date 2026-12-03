@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import Foundation
 
 @MainActor
