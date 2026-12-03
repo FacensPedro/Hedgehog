@@ -115,7 +115,7 @@ struct ContentView: View {
                 }
             }
             .confirmationDialog(
-                "Enable JIT?",
+                externalRequestTitle,
                 isPresented: Binding(
                     get: { jitManager.pendingExternalRequest != nil },
                     set: { isPresented in
@@ -124,7 +124,7 @@ struct ContentView: View {
                 ),
                 titleVisibility: .visible
             ) {
-                Button("Enable JIT") {
+                Button(externalRequestActionTitle) {
                     jitManager.approveExternalRequest()
                 }
                 Button("Cancel", role: .cancel) {
@@ -215,10 +215,43 @@ struct ContentView: View {
         .padding(.horizontal)
     }
 
+    private var externalRequestTitle: String {
+        guard let request = jitManager.pendingExternalRequest else { return "External Request" }
+        switch request.action {
+        case .enableJIT: return "Enable JIT?"
+        case .launchApp: return "Launch App?"
+        case .killProcess: return "Kill Process?"
+        }
+    }
+
+    private var externalRequestActionTitle: String {
+        guard let request = jitManager.pendingExternalRequest else { return "Continue" }
+        switch request.action {
+        case .enableJIT:
+            return request.scriptDataBase64 == nil ? "Enable JIT" : "Enable and Run Script"
+        case .launchApp:
+            return "Launch App"
+        case .killProcess:
+            return "Kill Process"
+        }
+    }
+
     private var externalRequestDescription: String {
-        guard let request = jitManager.pendingExternalRequest else { return "An app requested JIT." }
-        let target = request.bundleIdentifier ?? request.processID.map { "PID \($0)" } ?? "the requested app"
-        let script = request.scriptDataBase64 == nil ? "" : " and run a JIT script"
-        return "An app using the StikDebug interface requested JIT for \(target)\(script)."
+        guard let request = jitManager.pendingExternalRequest else { return "An app requested an action." }
+        switch request.action {
+        case .enableJIT:
+            let target = request.bundleIdentifier ?? request.processID.map { "PID \($0)" } ?? "the requested app"
+            let script = request.scriptDataBase64 == nil ? "" : " and run a JIT script"
+            return "An app using the StikDebug interface requested JIT for \(target)\(script)."
+        case .launchApp:
+            return "An app using the StikDebug interface requested to launch \(request.bundleIdentifier ?? "an application")."
+        case .killProcess(let target):
+            switch target {
+            case .pid(let pid):
+                return "An app using the StikDebug interface requested to terminate process PID \(pid)."
+            case .name(let name):
+                return "An app using the StikDebug interface requested to terminate process \(name)."
+            }
+        }
     }
 }
