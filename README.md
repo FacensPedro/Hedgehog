@@ -9,6 +9,7 @@ Hedgehog is a lightweight iOS JIT enabler. It uses the StikJIT runtime and imple
 - Remote pairing files are exported separately and can be shared; they do not overwrite the pairing file used by Hedgehog itself.
 - Pairing files are validated through iDevice FFI, migrated from legacy file names, mirrored to Documents for Finder/Files access, and protected with restrictive file permissions.
 - Configurable iDevice IPv4 address and Remote Pairing port, with Bonjour discovery when the port is not specified.
+- The silent-audio keep-alive is started only for a user-initiated pairing operation and stopped on success, failure, or cancellation; it does not request location access.
 - Import support for `.mobiledevicepairing`, `.mobiledevicepair`, and plist pairing files on earlier supported systems.
 - StikJIT universal and legacy scripts, custom base64 scripts passed by compatible callers, and an importable script library with size and UTF-8 validation.
 - DDI files cached on disk and memory-mapped by StikJIT rather than copied into long-lived application buffers.
