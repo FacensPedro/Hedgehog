@@ -61,6 +61,7 @@ struct StikDebugRequest: Identifiable, Equatable {
         var base64 = unescaped
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
+            .replacingOccurrences(of: " ", with: "+")
         let remainder = base64.count % 4
         if remainder != 0 {
             base64 += String(repeating: "=", count: 4 - remainder)
