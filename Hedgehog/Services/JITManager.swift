@@ -1,7 +1,6 @@
 import Combine
 import Foundation
 import UIKit
-@preconcurrency import StikJIT
 
 @MainActor
 final class JITManager: ObservableObject {
