@@ -58,7 +58,10 @@ final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
         pinCode = nil
         pairedDeviceName = nil
         pairedDeviceModel = nil
-        statusMessage = "Requesting Local Network access…"
+        let audioKeepAliveAvailable = PairingBackgroundAudioKeepAlive.shared.requestStart()
+        statusMessage = audioKeepAliveAvailable
+            ? "Requesting Local Network access…"
+            : "Requesting Local Network access… Background audio keep-alive could not start."
         beginBackgroundTask(for: id)
 
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -86,6 +89,7 @@ final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
         stopAdvertising()
         shutdownAndClose(&activeConnectionFD)
         shutdownAndClose(&listenerFD)
+        PairingBackgroundAudioKeepAlive.shared.requestStop()
         endBackgroundTask()
         statusMessage = PairingFileStore.exists
             ? "Pairing cancelled; the existing pairing file was preserved"
