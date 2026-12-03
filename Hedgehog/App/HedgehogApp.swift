@@ -12,7 +12,11 @@ struct HedgehogApp: App {
                 .environmentObject(pairingManager)
                 .onOpenURL { url in
                     if url.isFileURL {
-                        try? pairingManager.importPairingFile(from: url)
+                        do {
+                            try pairingManager.importPairingFile(from: url)
+                        } catch {
+                            pairingManager.reportImportFailure(error)
+                        }
                     } else {
                         jitManager.handleIncomingURL(url)
                     }
