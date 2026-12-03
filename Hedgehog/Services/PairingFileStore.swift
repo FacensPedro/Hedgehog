@@ -16,7 +16,7 @@ enum PairingFileStore {
     }
 
     static var exists: Bool {
-        (try? validatedURL()) != nil
+        FileManager.default.isReadableFile(atPath: url.path)
     }
 
     @discardableResult
