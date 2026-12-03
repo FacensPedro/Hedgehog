@@ -20,6 +20,20 @@
 	<string>0.1</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.stikdebug.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>stikdebug</string>
+				<string>hedgehog</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>dolphinios</string>
