@@ -158,6 +158,7 @@ final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
         stopAdvertising()
         shutdownAndClose(&activeConnectionFD)
         shutdownAndClose(&listenerFD)
+        PairingBackgroundAudioKeepAlive.shared.requestStop()
         endBackgroundTask()
 
         switch result {
