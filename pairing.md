@@ -7,7 +7,7 @@ Hedgehog uses the same iDevice Remote Pairing file format as StikDebug. Keep the
 1. Open Hedgehog on the iPhone or iPad that will use JIT.
 2. Select **Pair on this device**.
 3. Allow local network access when iOS asks.
-4. Complete the pairing prompt shown by iOS. When the device displays a six-digit code, enter it in the pairing flow.
+4. Complete the pairing prompt shown by iOS. Hedgehog displays the pairing PIN in the pairing panel when the Remote Pairing service requests it; follow the instructions shown by the system.
 5. Hedgehog saves the pairing data as `Application Support/Pairing/pairingFile.plist`.
 
 Hedgehog advertises the same `_remotepairing-pairable-host._tcp` Bonjour service and uses the same `pairable_host_prepare` / `pairable_host_accept_fd` iDevice FFI operations as StikDebug. The advertised host name uses the `StikDebug-` prefix so the system pairing flow recognizes the same protocol.
