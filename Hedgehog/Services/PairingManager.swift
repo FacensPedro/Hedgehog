@@ -23,6 +23,10 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
     private var operationID: UUID?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
+    init() {
+        _ = try? PairingFileStore.validatedURL()
+    }
+
     var hasPairingFile: Bool {
         PairingFileStore.exists
     }
@@ -72,7 +76,6 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
     func cancelPairing() {
         guard isPairing else { return }
         localNetworkAuthorization.cancel()
-        let id = operationID
         operationID = nil
         isPairing = false
         pinCode = nil
