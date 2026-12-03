@@ -112,7 +112,7 @@ final class JITManager: ObservableObject {
         }
     }
 
-    private func publishStatus(_ message: String, operationID: UUID) {
+    nonisolated private func publishStatus(_ message: String, operationID: UUID) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.activeOperationID == operationID else { return }
             self.statusMessage = message
@@ -129,7 +129,7 @@ final class JITManager: ObservableObject {
         UIApplication.shared.open(url)
     }
 
-    private static func makeSupportDirectory() throws -> URL {
+    nonisolated private static func makeSupportDirectory() throws -> URL {
         let applicationSupport = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
@@ -143,7 +143,7 @@ final class JITManager: ObservableObject {
         return directory
     }
 
-    private static func script(for request: StikDebugRequest) throws -> StikJIT.Script {
+    nonisolated private static func script(for request: StikDebugRequest) throws -> StikJIT.Script {
         if let scriptData = request.scriptDataBase64 {
             return .customBase64(scriptData)
         }
@@ -176,7 +176,7 @@ final class JITManager: ObservableObject {
         return .custom(scriptURL)
     }
 
-    private static func message(for stage: StikJIT.PreparationStage) -> String {
+    nonisolated private static func message(for stage: StikJIT.PreparationStage) -> String {
         switch stage {
         case .checkingReachability:
             return "Checking the iDevice connection…"
