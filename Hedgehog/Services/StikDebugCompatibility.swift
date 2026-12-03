@@ -147,12 +147,6 @@ struct StikDebugRequest: Identifiable, Equatable {
             base64 += String(repeating: "=", count: 4 - remainder)
         }
 
-        guard let data = Data(base64Encoded: base64),
-              !data.isEmpty,
-              data.count <= ScriptStore.maximumScriptBytes,
-              String(data: data, encoding: .utf8) != nil else {
-            return nil
-        }
         return base64
     }
 }
