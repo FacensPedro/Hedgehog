@@ -10,7 +10,7 @@ struct ScriptLibraryView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Installed JavaScript") {
+                Section {
                     if scripts.isEmpty {
                         Text("No custom scripts installed.")
                             .foregroundStyle(.secondary)
@@ -34,6 +34,8 @@ struct ScriptLibraryView: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Installed JavaScript")
                 } footer: {
                     Text("Custom scripts are validated as UTF-8 JavaScript files and limited to 1 MB. StikDebug links can request an installed script by its filename.")
                 }
