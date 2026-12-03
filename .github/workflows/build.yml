@@ -13,7 +13,9 @@ jobs:
 
     steps:
       - name: Checkout Hedgehog
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
 
       - name: Checkout pinned StikJIT source
         run: |
@@ -55,7 +57,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent Payload Hedgehog.ipa
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Hedgehog-IPA
           path: Hedgehog.ipa
