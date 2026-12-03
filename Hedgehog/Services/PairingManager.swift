@@ -116,7 +116,7 @@ final class PairingManager: ObservableObject {
     fileprivate func presentPIN(_ pin: String) {
         guard isPairing else { return }
         pinCode = pin
-        statusMessage = "Enter pairing code \(pin) on the device"
+        statusMessage = "Pairing PIN: \(pin)"
     }
 
     nonisolated private static func performPairing(
@@ -149,7 +149,11 @@ final class PairingManager: ObservableObject {
         }
 
         if let prepareError {
-            return .failure(consumePairingError(prepareError, fallback: "Failed to prepare the pairing host"))
+            let message = consumePairingError(prepareError, fallback: "Failed to prepare the pairing host")
+            pairable_host_free(host)
+            idevice_string_free(serviceIDPointer)
+            idevice_data_free(txtPointer, txtLength)
+            return .failure(message)
         }
 
         guard let host, let serviceIDPointer, let txtPointer else {
