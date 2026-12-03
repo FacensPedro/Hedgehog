@@ -214,6 +214,7 @@ final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
             port: Int32(port)
         )
         service.delegate = self
+        service.includesPeerToPeer = true
         service.setTXTRecord(NetService.data(fromTXTRecord: txt))
         service.publish()
         netService = service
