@@ -71,6 +71,7 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
 
     func cancelPairing() {
         guard isPairing else { return }
+        localNetworkAuthorization.cancel()
         let id = operationID
         operationID = nil
         isPairing = false
@@ -83,9 +84,6 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
             ? "Pairing cancelled; the existing pairing file was preserved"
             : "Pairing cancelled"
 
-        if id == nil {
-            localNetworkAuthorization.cancel()
-        }
     }
 
     private func runPairing(operationID id: UUID, hostname: String) {
@@ -219,11 +217,14 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
     }
 
     nonisolated func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
-        let code = errorDict[NetService.errorCode]?.intValue ?? -1
+        let detail = errorDict
+            .map { "\($0.key)=\($0.value)" }
+            .sorted()
+            .joined(separator: ", ")
         Task { @MainActor in
             guard self.netService === sender, self.isPairing else { return }
             self.cancelPairing()
-            self.statusMessage = "Could not publish the pairing service (Bonjour error \(code))."
+            self.statusMessage = "Could not publish the pairing service: \(detail)"
         }
     }
 
@@ -375,7 +376,10 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
             &peer,
             &pairingFile
         ) {
-            return .failure(consumePairingError(pairingError, fallback: "Device pairing failed"))
+            let message = consumePairingError(pairingError, fallback: "Device pairing failed")
+            rp_pairing_file_free(pairingFile)
+            rppairing_peer_device_free(peer)
+            return .failure(message)
         }
 
         guard let pairingFile else {
