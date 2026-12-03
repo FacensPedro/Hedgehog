@@ -10,7 +10,7 @@ struct ConnectionSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("iDevice Connection") {
+                Section {
                     TextField("IPv4 address", text: $targetAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -18,6 +18,8 @@ struct ConnectionSettingsView: View {
 
                     TextField("Remote Pairing port (optional)", text: $remotePairingPort)
                         .keyboardType(.numberPad)
+                } header: {
+                    Text("iDevice Connection")
                 } footer: {
                     Text("The default address is 10.7.0.1. Leave the port empty to discover it through Bonjour. Set a port only when automatic discovery is unavailable.")
                 }
