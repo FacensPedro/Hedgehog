@@ -39,6 +39,10 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
         statusMessage = "StikDebug-compatible pairing file installed"
     }
 
+    func reportImportFailure(_ error: Error) {
+        statusMessage = "Pairing file import failed: \(error.localizedDescription)"
+    }
+
     func startOnDevicePairing() {
         guard !isPairing else { return }
         guard #available(iOS 27.0, *) else {
