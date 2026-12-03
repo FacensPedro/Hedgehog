@@ -203,6 +203,21 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            if let deviceName = pairingManager.pairedDeviceName {
+                Text([deviceName, pairingManager.pairedDeviceModel ?? ""]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · "))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let exportURL = pairingManager.exportURL {
+                ShareLink(item: exportURL) {
+                    Label("Share pairing file", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
+            }
+
             if let pin = pairingManager.pinCode {
                 Text(pin)
                     .font(.system(size: 28, weight: .semibold, design: .rounded))
