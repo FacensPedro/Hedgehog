@@ -72,7 +72,7 @@ final class JITManager: ObservableObject {
 
                     let supportDirectory = try Self.makeSupportDirectory()
                     let ddiPaths = DDIPaths.default(in: supportDirectory)
-                    let script = Self.script(for: request)
+                    let script = try Self.script(for: request)
 
                     self.publishStatus("Preparing the Developer Disk Image…", operationID: operationID)
                     try StikJIT.enableJIT(
@@ -143,16 +143,37 @@ final class JITManager: ObservableObject {
         return directory
     }
 
-    private static func script(for request: StikDebugRequest) -> StikJIT.Script {
+    private static func script(for request: StikDebugRequest) throws -> StikJIT.Script {
         if let scriptData = request.scriptDataBase64 {
             return .customBase64(scriptData)
         }
 
-        let name = request.scriptName?.lowercased() ?? ""
+        let requestedName = request.scriptName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = requestedName.lowercased()
+        if name.isEmpty || name == "universal" || name == "universal.js" {
+            return .universal
+        }
         if name == "legacy" || name == "legacy.js" {
             return .legacy
         }
-        return .universal
+
+        guard requestedName == URL(fileURLWithPath: requestedName).lastPathComponent,
+              requestedName.lowercased().hasSuffix(".js") else {
+            throw JITManagerError.invalidScriptName
+        }
+
+        let fileManager = FileManager.default
+        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let candidates = [
+            documents.appendingPathComponent("Scripts", isDirectory: true).appendingPathComponent(requestedName),
+            support.appendingPathComponent("Hedgehog/Scripts", isDirectory: true).appendingPathComponent(requestedName)
+        ]
+
+        guard let scriptURL = candidates.first(where: { fileManager.isReadableFile(atPath: $0.path) }) else {
+            throw JITManagerError.scriptNotFound(requestedName)
+        }
+        return .custom(scriptURL)
     }
 
     private static func message(for stage: StikJIT.PreparationStage) -> String {
@@ -175,8 +196,17 @@ final class JITManager: ObservableObject {
 
 private enum JITManagerError: LocalizedError {
     case missingTarget
+    case invalidScriptName
+    case scriptNotFound(String)
 
     var errorDescription: String? {
-        "The StikDebug request did not include a bundle identifier or process ID."
+        switch self {
+        case .missingTarget:
+            return "The StikDebug request did not include a bundle identifier or process ID."
+        case .invalidScriptName:
+            return "The requested script name is invalid."
+        case .scriptNotFound(let name):
+            return "The script \(name) was not found. Place custom scripts in Documents/Scripts."
+        }
     }
 }
