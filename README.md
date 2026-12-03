@@ -36,7 +36,7 @@ Hedgehog asks for confirmation before executing an external JIT request.
 
 The GitHub Actions workflow checks out the StikJIT 2.0.1 source at a pinned commit, generates the Xcode project with XcodeGen, builds an unsigned iOS archive, and packages the IPA.
 
-For local builds, first clone StikJIT at commit `a9ccad90c7a8cb547f77ff338890e6633a65ac43` into `StikJITDependency`, then run:
+For local builds, first clone StikJIT at commit `b3e01a30ded4cd0b27cf1b6bd42f123bbdf49c3a` into `StikJITDependency`, then run:
 
 ```sh
 brew install xcodegen
@@ -48,4 +48,4 @@ The resulting archive is unsigned and must be signed by the user's sideloading w
 
 ## Third-party code
 
-StikJIT 2.0.1 and its bundled iDevice FFI are used from the pinned upstream source. StikJIT is licensed under MPL-2.0. See [the upstream license](https://github.com/StikDebug/StikJIT/blob/a9ccad90c7a8cb547f77ff338890e6633a65ac43/LICENSE) and [the upstream source](https://github.com/StikDebug/StikJIT/tree/a9ccad90c7a8cb547f77ff338890e6633a65ac43).
+StikJIT 2.0.1 and its bundled iDevice FFI are used from the pinned upstream source. StikJIT is licensed under MPL-2.0. See [the upstream license](https://github.com/StikDebug/StikJIT/blob/b3e01a30ded4cd0b27cf1b6bd42f123bbdf49c3a/LICENSE) and [the upstream source](https://github.com/StikDebug/StikJIT/tree/b3e01a30ded4cd0b27cf1b6bd42f123bbdf49c3a).
