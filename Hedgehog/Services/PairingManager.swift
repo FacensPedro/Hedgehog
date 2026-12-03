@@ -7,7 +7,7 @@ import UserNotifications
 @_implementationOnly import idevice
 
 @MainActor
-final class PairingManager: ObservableObject, NetServiceDelegate {
+final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
     @Published private(set) var statusMessage = "Pairing file not installed"
     @Published private(set) var isPairing = false
     @Published private(set) var pinCode: String?
@@ -23,7 +23,8 @@ final class PairingManager: ObservableObject, NetServiceDelegate {
     private var operationID: UUID?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
-    init() {
+    override init() {
+        super.init()
         _ = try? PairingFileStore.validatedURL()
     }
 
