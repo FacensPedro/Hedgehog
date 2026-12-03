@@ -4,11 +4,12 @@ Hedgehog is a lightweight iOS JIT enabler. It uses the StikJIT runtime and imple
 
 ## Features
 
-- StikDebug-compatible `stikdebug://enable-jit` and `stikjit://enable-jit` URL handlers, plus the native `hedgehog://` scheme.
+- StikDebug-compatible `stikdebug://enable-jit`, `stikdebug://launch-app`, and `stikdebug://kill-process` URL handlers, with `stikjit://` and native `hedgehog://` aliases.
 - On-device iDevice pairing on iOS/iPadOS 27 and later, using the same Remote Pairing FFI flow and Bonjour service type as StikDebug.
 - Import support for `.mobiledevicepairing`, `.mobiledevicepair`, and plist pairing files on earlier supported systems.
 - StikJIT universal and legacy scripts, plus custom base64 scripts passed by compatible callers.
 - DDI files cached on disk and memory-mapped by StikJIT rather than copied into long-lived application buffers.
+- Bounded JIT page-command batches: at most 128 pages (2,432 bytes) are buffered at once, instead of allocating a command array for the entire JIT region.
 - A single serial JIT work queue. RSD, process-control, pairing, and debug handles are released when their operations finish.
 
 ## JIT memory
@@ -21,13 +22,16 @@ Hedgehog keeps its own bundle identifier, `com.hedgehog.app`, while registering 
 
 When both StikDebug and Hedgehog are installed, iOS does not provide a reliable way for two apps to own the same custom URL scheme. For deterministic routing, use one handler for `stikdebug://` at a time. The caller's URL format remains unchanged.
 
-Supported request shape:
+Supported request shapes:
 
 ```text
 stikdebug://enable-jit?bundle-id=<bundle identifier>
 stikdebug://enable-jit?pid=<process id>
 stikdebug://enable-jit?bundle-id=<bundle identifier>&script-name=legacy.js
 stikdebug://enable-jit?bundle-id=<bundle identifier>&script-data=<base64url script>
+stikdebug://launch-app?bundle-id=<bundle identifier>
+stikdebug://kill-process?pid=<process id>
+stikdebug://kill-process?name=<process executable name>
 ```
 
 Hedgehog asks for confirmation before executing an external JIT request.
