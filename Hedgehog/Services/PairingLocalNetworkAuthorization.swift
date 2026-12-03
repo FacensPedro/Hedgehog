@@ -65,6 +65,10 @@ final class PairingLocalNetworkAuthorization {
         }
     }
 
+    func cancel() {
+        finish(false)
+    }
+
     private func finish(_ authorized: Bool) {
         guard let continuation else { return }
         self.continuation = nil
