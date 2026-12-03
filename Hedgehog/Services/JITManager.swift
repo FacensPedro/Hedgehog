@@ -16,7 +16,11 @@ final class JITManager: ObservableObject {
 
     func handleIncomingURL(_ url: URL) {
         guard let request = StikDebugRequest.parse(url) else {
-            statusMessage = "Unsupported StikDebug request"
+            statusMessage = "Unsupported or invalid StikDebug request"
+            return
+        }
+        guard !isProcessing, pendingExternalRequest == nil else {
+            statusMessage = "Hedgehog is already handling another request"
             return
         }
         pendingExternalRequest = request
@@ -29,9 +33,7 @@ final class JITManager: ObservableObject {
         switch request.action {
         case .enableJIT:
             enableJIT(for: request)
-        case .launchApp:
-            performExternalProcessAction(request)
-        case .killProcess:
+        case .launchApp, .killProcess:
             performExternalProcessAction(request)
         }
     }
@@ -46,61 +48,91 @@ final class JITManager: ObservableObject {
     }
 
     func enableJIT(for request: StikDebugRequest) {
-        guard request.action == .enableJIT else { return }
-        guard !isProcessing else { return }
-        guard PairingFileStore.exists else {
-            statusMessage = "Import or create a pairing file before enabling JIT"
-            return
-        }
+        guard request.action == .enableJIT, !isProcessing else { return }
 
         let operationID = UUID()
         activeOperationID = operationID
         isProcessing = true
-        statusMessage = "Preparing iDevice connection…"
-
-        let pairingURL = PairingFileStore.url
-        let callbackScheme = request.callbackScheme
+        statusMessage = "Validating pairing and script…"
 
         workQueue.async { [weak self] in
             guard let self else { return }
 
+            var launchedTarget: (pid: Int32, endpoint: DeviceConnectionEndpoint)?
             let result: Result<Int32, Error> = autoreleasepool {
                 do {
+                    let pairingURL = try PairingFileStore.validatedURL()
+                    let script = try ScriptStore.resolve(
+                        scriptName: request.scriptName,
+                        scriptDataBase64: request.scriptDataBase64
+                    )
+                    let endpoint = try DeviceConnectionSettings.currentEndpoint()
+                    let configuration = endpoint.jitConfiguration
+                    let supportDirectory = try Self.makeSupportDirectory()
+                    let ddiPaths = DDIPaths.default(in: supportDirectory)
+
+                    self.publishStatus("Checking the Developer Disk Image…", operationID: operationID)
+                    let readiness = StikJIT.prepareDevice(
+                        pairingFile: pairingURL,
+                        paths: ddiPaths,
+                        configuration: configuration,
+                        progress: { stage in
+                            self.publishStatus(Self.message(for: stage), operationID: operationID)
+                        }
+                    )
+
+                    switch readiness {
+                    case .ready:
+                        break
+                    case .unreachable(let reason):
+                        throw JITManagerError.deviceUnreachable(reason)
+                    case .preparationFailed(let reason):
+                        throw JITManagerError.preparationFailed(reason)
+                    }
+
                     let targetPID: Int32
                     if let processID = request.processID {
                         targetPID = processID
                     } else if let bundleIdentifier = request.bundleIdentifier {
-                        self.publishStatus("Launching target application…", operationID: operationID)
+                        self.publishStatus("Launching target application suspended…", operationID: operationID)
                         targetPID = try RemoteAppLauncher.launch(
                             bundleIdentifier: bundleIdentifier,
-                            pairingFile: pairingURL
+                            pairingFile: pairingURL,
+                            endpoint: endpoint,
+                            startSuspended: true,
+                            killExisting: false
                         )
+                        launchedTarget = (targetPID, endpoint)
                     } else {
                         throw JITManagerError.missingTarget
                     }
 
-                    let supportDirectory = try Self.makeSupportDirectory()
-                    let ddiPaths = DDIPaths.default(in: supportDirectory)
-                    let script = try Self.script(for: request)
-
-                    self.publishStatus("Preparing the Developer Disk Image…", operationID: operationID)
+                    self.publishStatus("Attaching debugserver and enabling JIT…", operationID: operationID)
                     try StikJIT.enableJIT(
                         targetPID: targetPID,
                         pairingFile: pairingURL,
                         ddiPaths: ddiPaths,
-                        configuration: .default,
+                        configuration: configuration,
                         script: script,
                         forceScript: false,
                         preparationProgress: { stage in
-                            let message = Self.message(for: stage)
-                            self.publishStatus(message, operationID: operationID)
+                            self.publishStatus(Self.message(for: stage), operationID: operationID)
                         },
                         progress: { message in
                             self.publishStatus(message, operationID: operationID)
                         }
                     )
+
+                    launchedTarget = nil
                     return .success(targetPID)
                 } catch {
+                    if let launchedTarget {
+                        try? RemoteAppLauncher.killProcess(
+                            target: .pid(launchedTarget.pid),
+                            pairingFile: (try? PairingFileStore.validatedURL()) ?? PairingFileStore.url,
+                            endpoint: launchedTarget.endpoint
+                        )
+                    }
                     return .failure(error)
                 }
             }
@@ -113,7 +145,7 @@ final class JITManager: ObservableObject {
                 switch result {
                 case .success(let pid):
                     self.statusMessage = "JIT enabled for PID \(pid)"
-                    self.openCallback(callbackScheme)
+                    self.openCallback(request.callbackScheme)
                 case .failure(let error):
                     self.statusMessage = "JIT failed: \(error.localizedDescription)"
                 }
@@ -123,13 +155,8 @@ final class JITManager: ObservableObject {
 
     private func performExternalProcessAction(_ request: StikDebugRequest) {
         guard !isProcessing else { return }
-        guard PairingFileStore.exists else {
-            statusMessage = "Import or create a pairing file before running this action"
-            return
-        }
 
         let operationID = UUID()
-        let pairingURL = PairingFileStore.url
         activeOperationID = operationID
         isProcessing = true
 
@@ -139,6 +166,8 @@ final class JITManager: ObservableObject {
         case .killProcess:
             statusMessage = "Terminating requested process…"
         case .enableJIT:
+            activeOperationID = nil
+            isProcessing = false
             return
         }
 
@@ -147,6 +176,9 @@ final class JITManager: ObservableObject {
 
             let result: Result<String, Error> = autoreleasepool {
                 do {
+                    let pairingURL = try PairingFileStore.validatedURL()
+                    let endpoint = try DeviceConnectionSettings.currentEndpoint()
+
                     switch request.action {
                     case .launchApp:
                         guard let bundleIdentifier = request.bundleIdentifier else {
@@ -154,17 +186,24 @@ final class JITManager: ObservableObject {
                         }
                         let pid = try RemoteAppLauncher.launchWithoutDebug(
                             bundleIdentifier: bundleIdentifier,
-                            pairingFile: pairingURL
+                            pairingFile: pairingURL,
+                            endpoint: endpoint
                         )
                         return .success("Application launched (PID \(pid))")
+
                     case .killProcess(let target):
-                        try RemoteAppLauncher.killProcess(target: target, pairingFile: pairingURL)
+                        try RemoteAppLauncher.killProcess(
+                            target: target,
+                            pairingFile: pairingURL,
+                            endpoint: endpoint
+                        )
                         switch target {
                         case .pid(let pid):
                             return .success("Process \(pid) terminated")
                         case .name(let name):
                             return .success("Process \(name) terminated")
                         }
+
                     case .enableJIT:
                         throw JITManagerError.missingTarget
                     }
@@ -195,11 +234,9 @@ final class JITManager: ObservableObject {
     }
 
     private func openCallback(_ callbackScheme: String?) {
-        guard let callbackScheme, !callbackScheme.isEmpty else { return }
-        let formattedScheme = callbackScheme.contains("://")
-            ? callbackScheme
-            : "\(callbackScheme)://"
-        guard let url = URL(string: formattedScheme) else { return }
+        guard let callbackScheme,
+              StikDebugRequest.isValidCallbackScheme(callbackScheme),
+              let url = URL(string: "\(callbackScheme)://") else { return }
         UIApplication.shared.open(url)
     }
 
@@ -217,39 +254,6 @@ final class JITManager: ObservableObject {
         return directory
     }
 
-    nonisolated private static func script(for request: StikDebugRequest) throws -> StikJIT.Script {
-        if let scriptData = request.scriptDataBase64 {
-            return .customBase64(scriptData)
-        }
-
-        let requestedName = request.scriptName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let name = requestedName.lowercased()
-        if name.isEmpty || name == "universal" || name == "universal.js" {
-            return .universal
-        }
-        if name == "legacy" || name == "legacy.js" {
-            return .legacy
-        }
-
-        guard requestedName == URL(fileURLWithPath: requestedName).lastPathComponent,
-              requestedName.lowercased().hasSuffix(".js") else {
-            throw JITManagerError.invalidScriptName
-        }
-
-        let fileManager = FileManager.default
-        let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let candidates = [
-            documents.appendingPathComponent("Scripts", isDirectory: true).appendingPathComponent(requestedName),
-            support.appendingPathComponent("Hedgehog/Scripts", isDirectory: true).appendingPathComponent(requestedName)
-        ]
-
-        guard let scriptURL = candidates.first(where: { fileManager.isReadableFile(atPath: $0.path) }) else {
-            throw JITManagerError.scriptNotFound(requestedName)
-        }
-        return .custom(scriptURL)
-    }
-
     nonisolated private static func message(for stage: StikJIT.PreparationStage) -> String {
         switch stage {
         case .checkingReachability:
@@ -263,24 +267,24 @@ final class JITManager: ObservableObject {
         case .verifyingDDI:
             return "Verifying Developer Disk Image…"
         case .ready:
-            return "Device is ready; enabling JIT…"
+            return "Developer Disk Image is ready"
         }
     }
 }
 
 private enum JITManagerError: LocalizedError {
     case missingTarget
-    case invalidScriptName
-    case scriptNotFound(String)
+    case deviceUnreachable(String)
+    case preparationFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .missingTarget:
-            return "The StikDebug request did not include a bundle identifier or process ID."
-        case .invalidScriptName:
-            return "The requested script name is invalid."
-        case .scriptNotFound(let name):
-            return "The script \(name) was not found. Place custom scripts in Documents/Scripts."
+            return "The StikDebug request did not include a valid bundle identifier or process ID."
+        case .deviceUnreachable(let reason):
+            return "The iDevice is not reachable: \(reason)"
+        case .preparationFailed(let reason):
+            return "Developer Disk Image preparation failed: \(reason)"
         }
     }
 }
