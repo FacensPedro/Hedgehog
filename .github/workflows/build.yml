@@ -20,7 +20,7 @@ jobs:
       - name: Checkout pinned StikJIT source
         run: |
           git clone --depth 1 --branch 2.0.1 https://github.com/StikDebug/StikJIT.git StikJITDependency
-          test "$(git -C StikJITDependency rev-parse HEAD)" = "a9ccad90c7a8cb547f77ff338890e6633a65ac43"
+          test "$(git -C StikJITDependency rev-parse HEAD)" = "b3e01a30ded4cd0b27cf1b6bd42f123bbdf49c3a"
 
       - name: Install XcodeGen
         run: brew install xcodegen
