@@ -25,12 +25,20 @@ final class JITManager: ObservableObject {
     func approveExternalRequest() {
         guard let request = pendingExternalRequest else { return }
         pendingExternalRequest = nil
-        enableJIT(for: request)
+
+        switch request.action {
+        case .enableJIT:
+            enableJIT(for: request)
+        case .launchApp:
+            performExternalProcessAction(request)
+        case .killProcess:
+            performExternalProcessAction(request)
+        }
     }
 
     func rejectExternalRequest() {
         pendingExternalRequest = nil
-        statusMessage = "External JIT request cancelled"
+        statusMessage = "External request cancelled"
     }
 
     func enableJIT(for app: SupportedApp) {
@@ -38,6 +46,7 @@ final class JITManager: ObservableObject {
     }
 
     func enableJIT(for request: StikDebugRequest) {
+        guard request.action == .enableJIT else { return }
         guard !isProcessing else { return }
         guard PairingFileStore.exists else {
             statusMessage = "Import or create a pairing file before enabling JIT"
@@ -112,6 +121,72 @@ final class JITManager: ObservableObject {
         }
     }
 
+    private func performExternalProcessAction(_ request: StikDebugRequest) {
+        guard !isProcessing else { return }
+        guard PairingFileStore.exists else {
+            statusMessage = "Import or create a pairing file before running this action"
+            return
+        }
+
+        let operationID = UUID()
+        let pairingURL = PairingFileStore.url
+        activeOperationID = operationID
+        isProcessing = true
+
+        switch request.action {
+        case .launchApp:
+            statusMessage = "Launching requested application…"
+        case .killProcess:
+            statusMessage = "Terminating requested process…"
+        case .enableJIT:
+            return
+        }
+
+        workQueue.async { [weak self] in
+            guard let self else { return }
+
+            let result: Result<String, Error> = autoreleasepool {
+                do {
+                    switch request.action {
+                    case .launchApp:
+                        guard let bundleIdentifier = request.bundleIdentifier else {
+                            throw JITManagerError.missingTarget
+                        }
+                        let pid = try RemoteAppLauncher.launchWithoutDebug(
+                            bundleIdentifier: bundleIdentifier,
+                            pairingFile: pairingURL
+                        )
+                        return .success("Application launched (PID \(pid))")
+                    case .killProcess(let target):
+                        try RemoteAppLauncher.killProcess(target: target, pairingFile: pairingURL)
+                        switch target {
+                        case .pid(let pid):
+                            return .success("Process \(pid) terminated")
+                        case .name(let name):
+                            return .success("Process \(name) terminated")
+                        }
+                    case .enableJIT:
+                        throw JITManagerError.missingTarget
+                    }
+                } catch {
+                    return .failure(error)
+                }
+            }
+
+            DispatchQueue.main.async {
+                guard self.activeOperationID == operationID else { return }
+                self.activeOperationID = nil
+                self.isProcessing = false
+                switch result {
+                case .success(let message):
+                    self.statusMessage = message
+                case .failure(let error):
+                    self.statusMessage = "External action failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     nonisolated private func publishStatus(_ message: String, operationID: UUID) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.activeOperationID == operationID else { return }
@@ -124,8 +199,7 @@ final class JITManager: ObservableObject {
         let formattedScheme = callbackScheme.contains("://")
             ? callbackScheme
             : "\(callbackScheme)://"
-        guard let url = URL(string: formattedScheme),
-              UIApplication.shared.canOpenURL(url) else { return }
+        guard let url = URL(string: formattedScheme) else { return }
         UIApplication.shared.open(url)
     }
 
