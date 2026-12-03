@@ -7,6 +7,8 @@ struct ContentView: View {
 
     @State private var searchText = ""
     @State private var isShowingPairingImporter = false
+    @State private var isShowingScriptImporter = false
+    @State private var isShowingConnectionSettings = false
     @State private var importError: String?
 
     private let supportedApps = SupportedApp.defaultList
@@ -78,11 +80,25 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
+                        isShowingScriptImporter = true
+                    } label: {
+                        Image(systemName: "doc.text")
+                    }
+                    .accessibilityLabel("Import JavaScript script")
+
+                    Button {
                         isShowingPairingImporter = true
                     } label: {
                         Image(systemName: "doc.badge.plus")
                     }
                     .accessibilityLabel("Import pairing file")
+
+                    Button {
+                        isShowingConnectionSettings = true
+                    } label: {
+                        Image(systemName: "network")
+                    }
+                    .accessibilityLabel("Connection settings")
 
                     Button {
                         if pairingManager.isPairing {
@@ -94,6 +110,27 @@ struct ContentView: View {
                         Image(systemName: pairingManager.isPairing ? "xmark.circle" : "iphone.gen3.radiowaves.left.and.right")
                     }
                     .accessibilityLabel(pairingManager.isPairing ? "Cancel pairing" : "Pair this device")
+                }
+            }
+            .sheet(isPresented: $isShowingConnectionSettings) {
+                ConnectionSettingsView()
+            }
+            .fileImporter(
+                isPresented: $isShowingScriptImporter,
+                allowedContentTypes: [UTType(filenameExtension: "js") ?? .plainText],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    do {
+                        _ = try ScriptStore.importScript(from: url)
+                        importError = nil
+                    } catch {
+                        importError = error.localizedDescription
+                    }
+                case .failure(let error):
+                    importError = error.localizedDescription
                 }
             }
             .fileImporter(
@@ -134,7 +171,7 @@ struct ContentView: View {
                 Text(externalRequestDescription)
             }
             .alert(
-                "Pairing File Error",
+                "Import Error",
                 isPresented: Binding(
                     get: { importError != nil },
                     set: { if !$0 { importError = nil } }
