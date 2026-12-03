@@ -146,10 +146,15 @@ enum PairingFileStore {
         let safeName = sanitize(deviceUDID ?? deviceName)
         let exportURL = directory.appendingPathComponent("\(safeName)-\(UUID().uuidString.prefix(8)).mobiledevicepairing")
 
-        try checkFFI(
-            exportURL.path.withCString { rp_pairing_file_write(pairingFile, $0) },
-            fallback: "Could not create the pairing export."
-        )
+        do {
+            try checkFFI(
+                exportURL.path.withCString { rp_pairing_file_write(pairingFile, $0) },
+                fallback: "Could not create the pairing export."
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: exportURL)
+            throw error
+        }
 
         guard isValidPairingFile(at: exportURL) else {
             try? FileManager.default.removeItem(at: exportURL)
