@@ -21,7 +21,9 @@ targets:
     sources:
       - path: Hedgehog
       - path: StikJITDependency/Sources
-      - path: StikJITDependency/Scripts
+      - path: StikJITDependency/Scripts/universal.js
+        buildPhase: resources
+      - path: StikJITDependency/Scripts/legacy.js
         buildPhase: resources
     dependencies:
       - sdk: IOKit.framework
