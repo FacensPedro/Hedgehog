@@ -2,18 +2,26 @@ import Combine
 import Darwin
 import Foundation
 import Network
+import UIKit
+import UserNotifications
 @_implementationOnly import idevice
 
 @MainActor
-final class PairingManager: ObservableObject {
+final class PairingManager: ObservableObject, NetServiceDelegate {
     @Published private(set) var statusMessage = "Pairing file not installed"
     @Published private(set) var isPairing = false
     @Published private(set) var pinCode: String?
     @Published private(set) var pairedDeviceName: String?
+    @Published private(set) var pairedDeviceModel: String?
+    @Published private(set) var exportURL: URL?
+    @Published private(set) var isRemotePairing = false
 
+    private let localNetworkAuthorization = PairingLocalNetworkAuthorization()
     private var netService: NetService?
     private var listenerFD: Int32 = -1
+    private var activeConnectionFD: Int32 = -1
     private var operationID: UUID?
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
     var hasPairingFile: Bool {
         PairingFileStore.exists
@@ -22,6 +30,8 @@ final class PairingManager: ObservableObject {
     func importPairingFile(from url: URL) throws {
         try PairingFileStore.importFromPicker(url)
         pairedDeviceName = nil
+        pairedDeviceModel = nil
+        isRemotePairing = false
         statusMessage = "StikDebug-compatible pairing file installed"
     }
 
@@ -32,14 +42,56 @@ final class PairingManager: ObservableObject {
             return
         }
 
+        clearExport()
         let id = UUID()
         let hostname = Self.makeStikDebugHostname()
         operationID = id
         isPairing = true
         pinCode = nil
-        statusMessage = "Preparing StikDebug-compatible pairing service…"
+        pairedDeviceName = nil
+        pairedDeviceModel = nil
+        statusMessage = "Requesting Local Network access…"
+        beginBackgroundTask(for: id)
 
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+
+        Task { @MainActor in
+            let authorized = await localNetworkAuthorization.request()
+            guard operationID == id else { return }
+            guard authorized else {
+                finish(
+                    operationID: id,
+                    result: .failure("Local Network permission is required. Enable it in Settings and try again.")
+                )
+                return
+            }
+            runPairing(operationID: id, hostname: hostname)
+        }
+    }
+
+    func cancelPairing() {
+        guard isPairing else { return }
+        let id = operationID
+        operationID = nil
+        isPairing = false
+        pinCode = nil
+        stopAdvertising()
+        shutdownAndClose(&activeConnectionFD)
+        shutdownAndClose(&listenerFD)
+        endBackgroundTask()
+        statusMessage = PairingFileStore.exists
+            ? "Pairing cancelled; the existing pairing file was preserved"
+            : "Pairing cancelled"
+
+        if id == nil {
+            localNetworkAuthorization.cancel()
+        }
+    }
+
+    private func runPairing(operationID id: UUID, hostname: String) {
+        statusMessage = "Waiting for a device to connect…"
         let context = UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque())
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let result = Self.performPairing(
@@ -48,10 +100,33 @@ final class PairingManager: ObservableObject {
                 listenerReady: { fd, serviceID, txt in
                     DispatchQueue.main.sync {
                         guard self.operationID == id else { return false }
-                        self.listenerFD = Darwin.dup(fd)
-                        guard self.listenerFD >= 0 else { return false }
+                        let duplicated = Darwin.dup(fd)
+                        guard duplicated >= 0 else {
+                            self.statusMessage = "Could not keep the pairing listener open"
+                            return false
+                        }
+                        self.listenerFD = duplicated
                         self.startAdvertising(serviceID: serviceID, port: Self.listenerPort(fd), txt: txt)
-                        self.statusMessage = "Waiting for the device pairing request…"
+                        self.statusMessage = "Open Settings → Privacy & Security → Developer Mode and select Pair with \(hostname)"
+                        return true
+                    }
+                },
+                connectionAccepted: { fd in
+                    DispatchQueue.main.sync {
+                        guard self.operationID == id else { return false }
+                        let duplicated = Darwin.dup(fd)
+                        guard duplicated >= 0 else { return false }
+                        self.activeConnectionFD = duplicated
+                        return true
+                    }
+                },
+                peerConnected: { isLocal in
+                    DispatchQueue.main.sync {
+                        guard self.operationID == id else { return false }
+                        self.isRemotePairing = !isLocal
+                        self.statusMessage = isLocal
+                            ? "Completing pairing with this iPhone or iPad…"
+                            : "Verifying the remote iPhone or iPad pairing…"
                         return true
                     }
                 },
@@ -61,31 +136,67 @@ final class PairingManager: ObservableObject {
             )
 
             DispatchQueue.main.async {
-                guard self.operationID == id else { return }
-                self.operationID = nil
-                self.isPairing = false
-                self.pinCode = nil
-                self.stopAdvertising()
-                self.closeListener()
-
-                switch result {
-                case .success(let name):
-                    self.pairedDeviceName = name
-                    self.statusMessage = "Pairing file created for \(name)"
-                case .failure(let message):
-                    self.statusMessage = message
-                }
+                self.finish(operationID: id, result: result)
             }
         }
     }
 
-    func cancelPairing() {
+    private func finish(operationID id: UUID, result: PairingOperationResult) {
+        guard operationID == id else { return }
         operationID = nil
         isPairing = false
         pinCode = nil
         stopAdvertising()
-        closeListener()
-        statusMessage = PairingFileStore.exists ? "Pairing cancelled; existing pairing file preserved" : "Pairing cancelled"
+        shutdownAndClose(&activeConnectionFD)
+        shutdownAndClose(&listenerFD)
+        endBackgroundTask()
+
+        switch result {
+        case .success(let pairing):
+            pairedDeviceName = pairing.name
+            pairedDeviceModel = pairing.model
+            isRemotePairing = !pairing.isLocal
+            exportURL = pairing.exportURL
+            statusMessage = pairing.isLocal
+                ? "Pairing file created for this device"
+                : "Pairing file created for \(pairing.name). Share or import the exported file."
+        case .failure(let message):
+            statusMessage = message
+        }
+    }
+
+    private func beginBackgroundTask(for id: UUID) {
+        endBackgroundTask()
+        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "HedgehogPairing") { [weak self] in
+            Task { @MainActor in
+                guard let self, self.operationID == id else { return }
+                self.cancelPairing()
+                self.statusMessage = "Pairing timed out while Hedgehog was in the background. Start pairing again."
+            }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTaskID != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskID)
+        backgroundTaskID = .invalid
+    }
+
+    private func shutdownAndClose(_ descriptor: inout Int32) {
+        guard descriptor >= 0 else {
+            descriptor = -1
+            return
+        }
+        Darwin.shutdown(descriptor, SHUT_RDWR)
+        Darwin.close(descriptor)
+        descriptor = -1
+    }
+
+    private func clearExport() {
+        if let exportURL {
+            try? FileManager.default.removeItem(at: exportURL)
+        }
+        exportURL = nil
     }
 
     private func startAdvertising(serviceID: String, port: UInt16, txt: [String: Data]) {
@@ -96,6 +207,7 @@ final class PairingManager: ObservableObject {
             name: serviceID,
             port: Int32(port)
         )
+        service.delegate = self
         service.setTXTRecord(NetService.data(fromTXTRecord: txt))
         service.publish()
         netService = service
@@ -106,23 +218,40 @@ final class PairingManager: ObservableObject {
         netService = nil
     }
 
-    private func closeListener() {
-        guard listenerFD >= 0 else { return }
-        Darwin.shutdown(listenerFD, SHUT_RDWR)
-        Darwin.close(listenerFD)
-        listenerFD = -1
+    nonisolated func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        let code = errorDict[NetService.errorCode]?.intValue ?? -1
+        Task { @MainActor in
+            guard self.netService === sender, self.isPairing else { return }
+            self.cancelPairing()
+            self.statusMessage = "Could not publish the pairing service (Bonjour error \(code))."
+        }
     }
 
     fileprivate func presentPIN(_ pin: String) {
         guard isPairing else { return }
         pinCode = pin
         statusMessage = "Pairing PIN: \(pin)"
+
+        guard UIApplication.shared.applicationState != .active else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Hedgehog pairing code"
+        content.body = "Enter \(pin) on the iPhone or iPad to finish pairing."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(
+                identifier: "hedgehog.pairing.pin",
+                content: content,
+                trigger: nil
+            )
+        )
     }
 
     nonisolated private static func performPairing(
         context: UInt,
         hostname: String,
         listenerReady: (Int32, String, [String: Data]) -> Bool,
+        connectionAccepted: (Int32) -> Bool,
+        peerConnected: (Bool) -> Bool,
         isActive: () -> Bool
     ) -> PairingOperationResult {
         var host: OpaquePointer?
@@ -156,7 +285,7 @@ final class PairingManager: ObservableObject {
             return .failure(message)
         }
 
-        guard let host, let serviceIDPointer, let txtPointer else {
+        guard let host, let serviceIDPointer, let txtPointer, txtLength > 0 else {
             pairable_host_free(host)
             idevice_string_free(serviceIDPointer)
             idevice_data_free(txtPointer, txtLength)
@@ -187,13 +316,53 @@ final class PairingManager: ObservableObject {
             return .failure("Pairing was cancelled")
         }
 
+        var connectionDescriptor = pollfd()
+        connectionDescriptor.fd = listener
+        connectionDescriptor.events = Int16(POLLIN)
+
+        let pollResult = Darwin.poll(&connectionDescriptor, nfds_t(1), 120_000)
+        guard pollResult > 0, connectionDescriptor.revents & Int16(POLLIN) != 0 else {
+            return .failure(pollResult == 0
+                ? "Pairing timed out after 120 seconds"
+                : "Pairing listener was interrupted or failed: \(posixMessage())")
+        }
+        guard isActive() else { return .failure("Pairing was cancelled") }
+
         let connection = Darwin.accept(listener, nil, nil)
         guard connection >= 0 else {
-            return .failure(errno == EBADF || errno == EINVAL ? "Pairing was cancelled" : "Could not accept the pairing connection: \(posixMessage())")
+            return .failure(errno == EBADF || errno == EINVAL
+                ? "Pairing was cancelled"
+                : "Could not accept the pairing connection: \(posixMessage())")
         }
         defer { Darwin.close(connection) }
 
-        guard isActive() else { return .failure("Pairing was cancelled") }
+        guard connectionAccepted(connection), isActive() else {
+            return .failure("Pairing was cancelled")
+        }
+
+        var socketTimeout = timeval(tv_sec: 90, tv_usec: 0)
+        _ = Darwin.setsockopt(
+            connection,
+            SOL_SOCKET,
+            SO_RCVTIMEO,
+            &socketTimeout,
+            socklen_t(MemoryLayout<timeval>.size)
+        )
+        _ = Darwin.setsockopt(
+            connection,
+            SOL_SOCKET,
+            SO_SNDTIMEO,
+            &socketTimeout,
+            socklen_t(MemoryLayout<timeval>.size)
+        )
+
+        guard let peerAddress = phoneAddress(for: connection) else {
+            return .failure("The connecting device did not provide a valid IPv4 address")
+        }
+        let (remoteAddress, isLocal) = peerAddress
+        guard peerConnected(isLocal) else {
+            return .failure("Pairing was cancelled")
+        }
 
         var peer: UnsafeMutablePointer<RpPairingPeerDeviceC>?
         var pairingFile: OpaquePointer?
@@ -209,29 +378,138 @@ final class PairingManager: ObservableObject {
             return .failure(consumePairingError(pairingError, fallback: "Device pairing failed"))
         }
 
+        guard let pairingFile else {
+            rppairing_peer_device_free(peer)
+            return .failure("Pairing completed without returning a pairing file")
+        }
         defer {
             rp_pairing_file_free(pairingFile)
             rppairing_peer_device_free(peer)
         }
 
-        guard let pairingFile else {
-            return .failure("Pairing completed without returning a pairing file")
-        }
         guard isActive() else { return .failure("Pairing was cancelled") }
 
-        do {
-            try PairingFileStore.save(pairingFile)
-        } catch {
-            return .failure("Pairing succeeded, but the file could not be stored: \(error.localizedDescription)")
+        if !isLocal {
+            do {
+                let addressData = withUnsafeBytes(of: remoteAddress) { Data($0) }
+                let resolvedAddress = try PairedDeviceDiscovery(address: addressData).resolve(timeout: 8)
+                guard isActive() else { return .failure("Pairing was cancelled") }
+
+                var socketAddress = sockaddr_storage()
+                withUnsafeMutableBytes(of: &socketAddress) { bytes in
+                    _ = resolvedAddress.copyBytes(to: bytes)
+                }
+
+                var verified = false
+                var lastFailure = "Could not verify the remote iPhone or iPad pairing."
+                for attempt in 0..<3 {
+                    guard isActive() else { return .failure("Pairing was cancelled") }
+                    var verificationPeer: UnsafeMutablePointer<RpPairingPeerDeviceC>?
+                    let verificationError = withUnsafePointer(to: &socketAddress) { pointer in
+                        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                            hostname.withCString { name in
+                                rppairing_pair_network(
+                                    address,
+                                    socklen_t(resolvedAddress.count),
+                                    name,
+                                    pairingFile,
+                                    nil,
+                                    nil,
+                                    &verificationPeer
+                                )
+                            }
+                        }
+                    }
+                    rppairing_peer_device_free(verificationPeer)
+
+                    if let verificationError {
+                        lastFailure = consumePairingError(
+                            verificationError,
+                            fallback: "Could not verify the remote iPhone or iPad pairing"
+                        )
+                        if attempt < 2 {
+                            Thread.sleep(forTimeInterval: 0.5)
+                        }
+                    } else {
+                        verified = true
+                        break
+                    }
+                }
+
+                guard verified else { return .failure(lastFailure) }
+            } catch {
+                return .failure(error.localizedDescription)
+            }
         }
 
-        let name = peer?.pointee.name.flatMap { String(validatingUTF8: $0) }
-        return .success(name.flatMap { $0.isEmpty ? nil : $0 } ?? "this device")
+        guard isActive() else { return .failure("Pairing was cancelled") }
+
+        let name = peer?.pointee.name.flatMap { String(validatingUTF8: $0) } ?? "Unknown device"
+        let model = peer?.pointee.model.flatMap { String(validatingUTF8: $0) } ?? ""
+        let udid = peer?.pointee.udid.flatMap { String(validatingUTF8: $0) }
+
+        do {
+            if isLocal {
+                try PairingFileStore.save(pairingFile)
+                return .success(PairingResult(
+                    name: name,
+                    model: model,
+                    isLocal: true,
+                    exportURL: nil
+                ))
+            }
+
+            let exportURL = try PairingFileStore.saveExport(
+                pairingFile,
+                deviceName: name,
+                deviceUDID: udid
+            )
+            return .success(PairingResult(
+                name: name,
+                model: model,
+                isLocal: false,
+                exportURL: exportURL
+            ))
+        } catch {
+            return .failure("Pairing succeeded, but the pairing file could not be saved: \(error.localizedDescription)")
+        }
+    }
+
+    nonisolated private static func phoneAddress(for connection: Int32) -> (sockaddr_in, Bool)? {
+        var peer = sockaddr_in()
+        var local = sockaddr_in()
+        var peerLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+        var localLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+
+        let peerResult = withUnsafeMutablePointer(to: &peer) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getpeername(connection, $0, &peerLength)
+            }
+        }
+        let localResult = withUnsafeMutablePointer(to: &local) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(connection, $0, &localLength)
+            }
+        }
+
+        guard peerResult == 0,
+              localResult == 0,
+              peer.sin_family == sa_family_t(AF_INET),
+              local.sin_family == sa_family_t(AF_INET) else {
+            return nil
+        }
+        return (peer, peer.sin_addr.s_addr == local.sin_addr.s_addr)
     }
 
     nonisolated private static func makeStikDebugHostname() -> String {
-        let suffix = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(6)).lowercased()
-        return "StikDebug-\(suffix)"
+        let characters = Array("abcdefghijklmnopqrstuvwxyz0123456789")
+        var suffix = [
+            characters[Int.random(in: 0..<26)],
+            characters[Int.random(in: 26..<characters.count)]
+        ]
+        suffix += (0..<4).map { _ in characters[Int.random(in: 0..<characters.count)] }
+        suffix.shuffle()
+        return "StikDebug-\(String(suffix))"
     }
 
     nonisolated private static func makeListener() throws -> Int32 {
@@ -298,8 +576,15 @@ final class PairingManager: ObservableObject {
     }
 }
 
+private struct PairingResult {
+    let name: String
+    let model: String
+    let isLocal: Bool
+    let exportURL: URL?
+}
+
 private enum PairingOperationResult {
-    case success(String)
+    case success(PairingResult)
     case failure(String)
 }
 
@@ -318,7 +603,7 @@ private func consumePairingError(
 ) -> String {
     let message = error.pointee.message.flatMap { String(validatingUTF8: $0) } ?? fallback
     idevice_error_free(error)
-    return message
+    return message.isEmpty ? fallback : message
 }
 
 private func posixMessage() -> String {
