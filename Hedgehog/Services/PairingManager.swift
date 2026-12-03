@@ -51,7 +51,6 @@ final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
             return
         }
 
-        clearExport()
         let id = UUID()
         let hostname = Self.makeStikDebugHostname()
         operationID = id
@@ -162,7 +161,10 @@ final class PairingManager: NSObject, ObservableObject, NetServiceDelegate {
             pairedDeviceName = pairing.name
             pairedDeviceModel = pairing.model
             isRemotePairing = !pairing.isLocal
-            exportURL = pairing.exportURL
+            if let newExport = pairing.exportURL {
+                clearExport()
+                exportURL = newExport
+            }
             statusMessage = pairing.isLocal
                 ? "Pairing file created for this device"
                 : "Pairing file created for \(pairing.name). Share or import the exported file."
