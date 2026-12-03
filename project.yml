@@ -1,0 +1,24 @@
+name: Hedgehog
+options:
+  bundleIdPrefix: com.hedgehog
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    PRODUCT_NAME: Hedgehog
+targets:
+  Hedgehog:
+    type: application
+    platform: iOS
+    sources:
+      - path: Hedgehog
+    info:
+      path: Hedgehog/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hedgehog.app
+        INFOPLIST_FILE: Hedgehog/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ""
+        ENABLE_BITCODE: NO
