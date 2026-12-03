@@ -41,7 +41,7 @@ targets:
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/StikJITDependency/idevice $(SRCROOT)/StikJITDependency/iokit"
         SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/StikJITDependency/idevice $(SRCROOT)/StikJITDependency/iokit"
         LIBRARY_SEARCH_PATHS: "$(inherited) $(SRCROOT)/StikJITDependency/idevice"
-        OTHER_LDFLAGS: "$(inherited) -lidevice_ffi -Wl,-hidden-lidevice_ffi"
+        OTHER_LDFLAGS: "$(inherited) -Wl,-hidden-lidevice_ffi"
         BUILD_LIBRARY_FOR_DISTRIBUTION: YES
         STRIP_INSTALLED_PRODUCT: YES
         STRIP_STYLE: non-global
