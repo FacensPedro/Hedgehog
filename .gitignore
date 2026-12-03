@@ -1,0 +1,8 @@
+StikJITDependency/
+Hedgehog.xcodeproj/
+Hedgehog.xcworkspace/
+build/
+Payload/
+*.ipa
+*.xcarchive
+.DS_Store

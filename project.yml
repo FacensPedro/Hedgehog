@@ -3,22 +3,48 @@ options:
   bundleIdPrefix: com.hedgehog
   deploymentTarget:
     iOS: "26.0"
+  createIntermediateGroups: true
+
 settings:
   base:
-    MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"
     PRODUCT_NAME: Hedgehog
+    CLANG_CXX_LANGUAGE_STANDARD: "gnu++20"
+    DEAD_CODE_STRIPPING: YES
+
 targets:
   Hedgehog:
     type: application
     platform: iOS
     sources:
       - path: Hedgehog
+      - path: StikJITDependency/Sources
+      - path: StikJITDependency/Scripts/universal.js
+        buildPhase: resources
+      - path: StikJITDependency/Scripts/legacy.js
+        buildPhase: resources
+    dependencies:
+      - sdk: IOKit.framework
+      - sdk: JavaScriptCore.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: CFNetwork.framework
+      - sdk: SystemConfiguration.framework
     info:
       path: Hedgehog/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hedgehog.app
         INFOPLIST_FILE: Hedgehog/Info.plist
-        CODE_SIGN_ENTITLEMENTS: ""
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/StikJITDependency/idevice $(SRCROOT)/StikJITDependency/iokit"
+        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/StikJITDependency/idevice $(SRCROOT)/StikJITDependency/iokit"
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(SRCROOT)/StikJITDependency/idevice"
+        OTHER_LDFLAGS: "$(inherited) -Wl,-hidden-lidevice_ffi"
+        BUILD_LIBRARY_FOR_DISTRIBUTION: YES
+        STRIP_INSTALLED_PRODUCT: YES
+        STRIP_STYLE: non-global
         ENABLE_BITCODE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"

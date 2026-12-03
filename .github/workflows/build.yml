@@ -2,7 +2,9 @@ name: Build Hedgehog IPA
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -10,8 +12,18 @@ jobs:
     runs-on: macos-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout Hedgehog
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Checkout pinned StikJIT source
+        run: |
+          git clone --depth 1 --branch 2.0.1 https://github.com/StikDebug/StikJIT.git StikJITDependency
+          test "$(git -C StikJITDependency rev-parse HEAD)" = "b3e01a30ded4cd0b27cf1b6bd42f123bbdf49c3a"
+
+      - name: Apply bounded-memory JIT batching patch
+        run: python3 BuildPatches/optimize_stikjit.py
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -25,20 +37,30 @@ jobs:
             -scheme Hedgehog \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -archivePath build/Hedgehog.xcarchive \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             archive
 
+      - name: Verify embedded JIT scripts and FFI output
+        run: |
+          APP="build/Hedgehog.xcarchive/Products/Applications/Hedgehog.app"
+          test -d "$APP"
+          test -f "$APP/universal.js"
+          test -f "$APP/legacy.js"
+          plutil -lint "$APP/Info.plist"
+
       - name: Package IPA
         run: |
+          rm -rf Payload Hedgehog.ipa
           mkdir -p Payload
-          cp -r build/Hedgehog.xcarchive/Products/Applications/Hedgehog.app Payload/
-          zip -r Hedgehog.ipa Payload
+          cp -R build/Hedgehog.xcarchive/Products/Applications/Hedgehog.app Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload Hedgehog.ipa
 
       - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Hedgehog-IPA
           path: Hedgehog.ipa

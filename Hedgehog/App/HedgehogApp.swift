@@ -10,7 +10,6 @@ struct HedgehogApp: App {
             ContentView()
                 .environmentObject(jitManager)
                 .environmentObject(pairingManager)
-                .preferredColorScheme(.dark)
                 .onOpenURL { url in
                     if url.isFileURL {
                         try? pairingManager.importPairingFile(from: url)

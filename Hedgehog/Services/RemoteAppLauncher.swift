@@ -1,0 +1,283 @@
+import Darwin
+import Foundation
+@_implementationOnly import idevice
+
+enum RemoteAppLauncher {
+    private static let deviceAddress = "10.7.0.1"
+
+    static func launch(
+        bundleIdentifier: String,
+        pairingFile: URL,
+        startSuspended: Bool = true,
+        killExisting: Bool = false
+    ) throws -> Int32 {
+        guard !bundleIdentifier.isEmpty else {
+            throw RemoteLaunchError.invalidBundleIdentifier
+        }
+
+        return try withRemoteServer(pairingFile: pairingFile) { remoteServer in
+            var processControl: OpaquePointer?
+            try checkFFI(
+                process_control_new(remoteServer, &processControl),
+                fallback: "Could not open iDevice process control"
+            )
+            guard let processControl else {
+                throw RemoteLaunchError.processControlUnavailable
+            }
+            defer { process_control_free(processControl) }
+
+            var processID: UInt64 = 0
+            try checkFFI(
+                bundleIdentifier.withCString {
+                    process_control_launch_app(
+                        processControl,
+                        $0,
+                        nil,
+                        0,
+                        nil,
+                        0,
+                        startSuspended,
+                        killExisting,
+                        &processID
+                    )
+                },
+                fallback: "The iDevice could not launch the requested application"
+            )
+
+            guard processID > 0, processID <= UInt64(Int32.max) else {
+                throw RemoteLaunchError.invalidProcessIdentifier
+            }
+            return Int32(processID)
+        }
+    }
+
+    static func launchWithoutDebug(bundleIdentifier: String, pairingFile: URL) throws -> Int32 {
+        try launch(
+            bundleIdentifier: bundleIdentifier,
+            pairingFile: pairingFile,
+            startSuspended: false,
+            killExisting: true
+        )
+    }
+
+    static func killProcess(target: StikDebugKillTarget, pairingFile: URL) throws {
+        try withRemoteServer(pairingFile: pairingFile) { adapter, handshake, _ in
+            var appService: OpaquePointer?
+            try checkFFI(
+                app_service_connect_rsd(adapter, handshake, &appService),
+                fallback: "Could not open iDevice AppService"
+            )
+            guard let appService else {
+                throw RemoteLaunchError.appServiceUnavailable
+            }
+            defer { app_service_free(appService) }
+
+            let pid: UInt32
+            switch target {
+            case .pid(let value):
+                guard value > 0 else { throw RemoteLaunchError.invalidProcessIdentifier }
+                pid = UInt32(value)
+            case .name(let name):
+                pid = try resolveProcessID(named: name, appService: appService)
+            }
+
+            var response: UnsafeMutablePointer<SignalResponseC>?
+            let signalError = app_service_send_signal(
+                appService,
+                pid,
+                UInt32(SIGKILL),
+                &response
+            )
+            defer {
+                if let response {
+                    app_service_free_signal_response(response)
+                }
+            }
+            try checkFFI(signalError, fallback: "Could not terminate the requested process")
+        }
+    }
+
+    private static func resolveProcessID(named name: String, appService: OpaquePointer) throws -> UInt32 {
+        let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedName.isEmpty else {
+            throw RemoteLaunchError.invalidProcessName
+        }
+
+        var processes: UnsafeMutablePointer<ProcessTokenC>?
+        var count: UInt = 0
+        try checkFFI(
+            app_service_list_processes(appService, &processes, &count),
+            fallback: "Could not list running iDevice processes"
+        )
+        defer {
+            if let processes {
+                app_service_free_process_list(processes, count)
+            }
+        }
+
+        guard let processes, count > 0 else {
+            throw RemoteLaunchError.processNotFound(normalizedName)
+        }
+
+        var matches: [UInt32] = []
+        matches.reserveCapacity(2)
+
+        for index in 0..<Int(count) {
+            guard let executableURL = processes[index].executable_url,
+                  let path = String(validatingUTF8: executableURL) else { continue }
+
+            let processName = URL(string: path)?.lastPathComponent
+                ?? (path as NSString).lastPathComponent
+            guard processName == normalizedName else { continue }
+            matches.append(processes[index].pid)
+            if matches.count > 1 { break }
+        }
+
+        guard let pid = matches.first else {
+            throw RemoteLaunchError.processNotFound(normalizedName)
+        }
+        guard matches.count == 1 else {
+            throw RemoteLaunchError.ambiguousProcessName(normalizedName)
+        }
+        return pid
+    }
+
+    private static func withRemoteServer<T>(
+        pairingFile: URL,
+        _ body: (OpaquePointer, OpaquePointer, OpaquePointer) throws -> T
+    ) throws -> T {
+        let rsdPort = RemotePairingPortResolver.resolve(fallback: 49152, timeout: 5)
+
+        var pairingHandle: OpaquePointer?
+        try checkFFI(pairingFile.path.withCString {
+            rp_pairing_file_read($0, &pairingHandle)
+        }, fallback: "Could not read the pairing file")
+        guard let pairingHandle else {
+            throw RemoteLaunchError.invalidPairingFile
+        }
+        defer { rp_pairing_file_free(pairingHandle) }
+
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = rsdPort.bigEndian
+
+        guard deviceAddress.withCString({
+            inet_pton(AF_INET, $0, &address.sin_addr)
+        }) == 1 else {
+            throw RemoteLaunchError.invalidDeviceAddress
+        }
+
+        var adapter: OpaquePointer?
+        var handshake: OpaquePointer?
+        try checkFFI(
+            "StikDebug".withCString { hostname in
+                withUnsafePointer(to: &address) { pointer in
+                    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        tunnel_create_rppairing(
+                            $0,
+                            socklen_t(MemoryLayout<sockaddr_in>.stride),
+                            hostname,
+                            pairingHandle,
+                            nil,
+                            nil,
+                            &adapter,
+                            &handshake
+                        )
+                    }
+                }
+            },
+            fallback: "Could not create the iDevice RSD tunnel"
+        )
+
+        guard let adapter, let handshake else {
+            if let handshake { rsd_handshake_free(handshake) }
+            if let adapter { adapter_free(adapter) }
+            throw RemoteLaunchError.tunnelUnavailable
+        }
+        defer {
+            rsd_handshake_free(handshake)
+            adapter_free(adapter)
+        }
+
+        var remoteServer: OpaquePointer?
+        try checkFFI(
+            remote_server_connect_rsd(adapter, handshake, &remoteServer),
+            fallback: "Could not connect to the iDevice remote server"
+        )
+        guard let remoteServer else {
+            throw RemoteLaunchError.remoteServerUnavailable
+        }
+        defer { remote_server_free(remoteServer) }
+
+        return try body(adapter, handshake, remoteServer)
+    }
+
+    private static func withRemoteServer<T>(
+        pairingFile: URL,
+        _ body: (OpaquePointer) throws -> T
+    ) throws -> T {
+        try withRemoteServer(pairingFile: pairingFile) { _, _, remoteServer in
+            try body(remoteServer)
+        }
+    }
+
+    private static func checkFFI(
+        _ error: UnsafeMutablePointer<IdeviceFfiError>?,
+        fallback: String
+    ) throws {
+        guard let error else { return }
+        let detail = error.pointee.message.flatMap { String(validatingUTF8: $0) } ?? fallback
+        idevice_error_free(error)
+        throw RemoteLaunchError.device(detail.isEmpty ? fallback : detail)
+    }
+}
+
+enum StikDebugKillTarget: Equatable {
+    case pid(Int32)
+    case name(String)
+}
+
+private enum RemoteLaunchError: LocalizedError {
+    case invalidBundleIdentifier
+    case invalidPairingFile
+    case invalidDeviceAddress
+    case tunnelUnavailable
+    case remoteServerUnavailable
+    case processControlUnavailable
+    case appServiceUnavailable
+    case invalidProcessIdentifier
+    case invalidProcessName
+    case processNotFound(String)
+    case ambiguousProcessName(String)
+    case device(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidBundleIdentifier:
+            return "The application bundle identifier is empty."
+        case .invalidPairingFile:
+            return "The pairing file is missing or invalid."
+        case .invalidDeviceAddress:
+            return "The configured iDevice address is invalid."
+        case .tunnelUnavailable:
+            return "The iDevice tunnel was created without valid handles."
+        case .remoteServerUnavailable:
+            return "The iDevice remote server could not be opened."
+        case .processControlUnavailable:
+            return "The iDevice process-control service could not be opened."
+        case .appServiceUnavailable:
+            return "The iDevice AppService could not be opened."
+        case .invalidProcessIdentifier:
+            return "The iDevice returned an invalid process identifier."
+        case .invalidProcessName:
+            return "A process name is required."
+        case .processNotFound(let name):
+            return "No running process named \(name) was found."
+        case .ambiguousProcessName(let name):
+            return "More than one process is named \(name). Use a PID to select the process."
+        case .device(let message):
+            return message
+        }
+    }
+}
