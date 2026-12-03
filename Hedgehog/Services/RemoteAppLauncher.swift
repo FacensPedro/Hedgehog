@@ -11,7 +11,7 @@ enum RemoteAppLauncher {
             throw RemoteLaunchError.invalidBundleIdentifier
         }
 
-        let rsdPort = RemotePairingPortResolver.resolve()
+        let rsdPort = RemotePairingPortResolver.resolve(fallback: 49152, timeout: 5)
         var pairingHandle: OpaquePointer?
         try checkFFI(pairingFile.path.withCString {
             rp_pairing_file_read($0, &pairingHandle)
