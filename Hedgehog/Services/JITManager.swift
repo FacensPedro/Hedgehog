@@ -12,6 +12,30 @@ final class JITManager: ObservableObject {
     private var connection: NWConnection?
     private let queue = DispatchQueue(label: "com.hedgehog.jit.queue", qos: .userInitiated)
 
+    func handleIncomingURL(_ url: URL) {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return
+        }
+
+        let queryItems = components.queryItems ?? []
+        let bundleID = queryItems.first(where: { $0.name == "bundleId" || $0.name == "bundleID" || $0.name == "app" })?.value
+        let callbackScheme = queryItems.first(where: { $0.name == "callback" || $0.name == "scheme" })?.value
+
+        if let targetBundleID = bundleID, !targetBundleID.isEmpty {
+            let matchedApp = SupportedApp.defaultList.first { $0.bundleIdentifier == targetBundleID }
+            let targetScheme = callbackScheme ?? matchedApp?.urlScheme ?? ""
+            let appName = matchedApp?.name ?? targetBundleID
+
+            let tempApp = SupportedApp(
+                name: appName,
+                bundleIdentifier: targetBundleID,
+                urlScheme: targetScheme,
+                category: "External"
+            )
+            enableJIT(for: tempApp)
+        }
+    }
+
     func enableJIT(for app: SupportedApp) {
         guard !isProcessing else { return }
         isProcessing = true
@@ -22,7 +46,9 @@ final class JITManager: ObservableObject {
                 guard let self = self else { return }
                 if success {
                     self.statusMessage = "JIT enabled for \(app.name). Detaching..."
-                    self.launchApp(urlScheme: app.urlScheme)
+                    if !app.urlScheme.isEmpty {
+                        self.launchApp(urlScheme: app.urlScheme)
+                    }
                     self.detach()
                 } else {
                     self.statusMessage = "Failed to enable JIT for \(app.name)."
@@ -95,7 +121,8 @@ final class JITManager: ObservableObject {
     }
 
     private func launchApp(urlScheme: String) {
-        guard let url = URL(string: urlScheme) else { return }
+        let formattedScheme = urlScheme.contains("://") ? urlScheme : "\(urlScheme)://"
+        guard let url = URL(string: formattedScheme) else { return }
         if UIApplication.shared.canOpenURL(url) {
             UIApplication.shared.open(url)
         }
