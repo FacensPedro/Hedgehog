@@ -23,6 +23,10 @@ final class JITManager: ObservableObject {
             statusMessage = "Hedgehog is already handling another request"
             return
         }
+        if url.scheme?.lowercased() == "hedgehog", case .enableJIT = request.action {
+            enableJIT(for: request)
+            return
+        }
         pendingExternalRequest = request
     }
 
