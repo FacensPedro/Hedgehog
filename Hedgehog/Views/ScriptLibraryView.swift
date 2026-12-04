@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ScriptLibraryView: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var scripts = ScriptStore.scriptNames()
     @State private var isShowingImporter = false
     @State private var errorMessage: String?
@@ -12,18 +11,32 @@ struct ScriptLibraryView: View {
             List {
                 Section {
                     if scripts.isEmpty {
-                        Text("No custom scripts installed.")
-                            .foregroundStyle(.secondary)
+                        ContentUnavailableView(
+                            "No Scripts Installed",
+                            systemImage: "curlybraces",
+                            description: Text("Import a JavaScript file to add it to your script library.")
+                        )
+                        .listRowBackground(Color.clear)
                     } else {
                         ForEach(scripts, id: \.self) { name in
-                            HStack {
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc.text")
+                                    .font(.title3)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 36, height: 36)
+                                    .background(Color(uiColor: .tertiarySystemBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(name)
-                                    Text("Documents/Scripts")
+                                        .font(.body.weight(.medium))
+                                    Text("Documents / Scripts")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
+
                                 Spacer()
+
                                 Button(role: .destructive) {
                                     remove(name)
                                 } label: {
@@ -32,26 +45,26 @@ struct ScriptLibraryView: View {
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("Delete \(name)")
                             }
+                            .padding(.vertical, 4)
                         }
                     }
                 } header: {
-                    Text("Installed JavaScript")
+                    Text("Library")
                 } footer: {
-                    Text("Custom scripts are validated as UTF-8 JavaScript files and limited to 1 MB. StikDebug links can request an installed script by its filename.")
+                    Text("JavaScript files are validated as UTF-8 and limited to 1 MB. StikDebug-compatible requests can reference an installed script by filename.")
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("Scripts")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         isShowingImporter = true
                     } label: {
-                        Label("Import", systemImage: "plus")
+                        Image(systemName: "plus")
                     }
+                    .accessibilityLabel("Import script")
                 }
             }
             .fileImporter(
