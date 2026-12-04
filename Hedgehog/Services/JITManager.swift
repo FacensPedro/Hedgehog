@@ -23,7 +23,10 @@ final class JITManager: ObservableObject {
             statusMessage = "Hedgehog is already handling another request"
             return
         }
-        if url.scheme?.lowercased() == "hedgehog", case .enableJIT = request.action {
+        if url.scheme?.lowercased() == "hedgehog",
+           case .enableJIT = request.action,
+           request.bundleIdentifier == "com.ideck.ideck",
+           request.scriptDataBase64 != nil {
             enableJIT(for: request)
             return
         }
