@@ -2,17 +2,22 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
+    private enum Tab: Hashable {
+        case jit
+        case scripts
+        case settings
+    }
+
     @EnvironmentObject private var jitManager: JITManager
     @EnvironmentObject private var pairingManager: PairingManager
 
+    @State private var selectedTab: Tab = .jit
     @State private var searchText = ""
     @State private var isShowingPairingImporter = false
-    @State private var isShowingScripts = false
-    @State private var isShowingConnectionSettings = false
     @State private var importError: String?
 
     private let supportedApps = SupportedApp.defaultList
-    private let surfaceColor = Color(red: 0.13, green: 0.13, blue: 0.15)
+    private let surfaceColor = Color(uiColor: .secondarySystemBackground)
 
     private var filteredApps: [SupportedApp] {
         guard !searchText.isEmpty else { return supportedApps }
@@ -23,82 +28,145 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Color.black.ignoresSafeArea()
-
-                VStack(spacing: 14) {
-                    pairingPanel
-                    statusHeader
-
-                    List {
-                        Section {
-                            ForEach(filteredApps) { app in
-                                Button {
-                                    jitManager.enableJIT(for: app)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(app.name)
-                                                .font(.headline)
-                                                .foregroundStyle(.white)
-                                            Text(app.bundleIdentifier)
-                                                .font(.caption)
-                                                .foregroundStyle(.gray)
-                                        }
-                                        Spacer(minLength: 8)
-                                        Text(app.category)
-                                            .font(.caption2)
-                                            .foregroundStyle(.white.opacity(0.85))
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 5)
-                                            .background(Color.black.opacity(0.55))
-                                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    }
-                                    .padding(.vertical, 7)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .listRowBackground(surfaceColor)
-                                .listRowSeparator(.hidden)
-                                .disabled(jitManager.isProcessing || !pairingManager.hasPairingFile)
-                            }
-                        } header: {
-                            Text("Supported Apps")
-                                .foregroundStyle(.gray)
-                        }
-                    }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .background(Color.black)
+        TabView(selection: $selectedTab) {
+            jitTab
+                .tabItem {
+                    Label("JIT", systemImage: "bolt.fill")
                 }
-                .padding(.top, 8)
+                .tag(Tab.jit)
+
+            ScriptLibraryView()
+                .tabItem {
+                    Label("Scripts", systemImage: "curlybraces")
+                }
+                .tag(Tab.scripts)
+
+            ConnectionSettingsView()
+                .tabItem {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .tag(Tab.settings)
+        }
+        .tint(.accentColor)
+        .preferredColorScheme(.dark)
+        .fileImporter(
+            isPresented: $isShowingPairingImporter,
+            allowedContentTypes: PairingFileStore.supportedContentTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                do {
+                    try pairingManager.importPairingFile(from: url)
+                    importError = nil
+                } catch {
+                    importError = error.localizedDescription
+                }
+            case .failure(let error):
+                importError = error.localizedDescription
             }
+        }
+        .confirmationDialog(
+            externalRequestTitle,
+            isPresented: Binding(
+                get: { jitManager.pendingExternalRequest != nil },
+                set: { isPresented in
+                    if !isPresented { jitManager.rejectExternalRequest() }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(externalRequestActionTitle) {
+                jitManager.approveExternalRequest()
+            }
+            Button("Cancel", role: .cancel) {
+                jitManager.rejectExternalRequest()
+            }
+        } message: {
+            Text(externalRequestDescription)
+        }
+        .alert(
+            "Import Error",
+            isPresented: Binding(
+                get: { importError != nil },
+                set: { if !$0 { importError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { importError = nil }
+        } message: {
+            Text(importError ?? "")
+        }
+    }
+
+    private var jitTab: some View {
+        NavigationStack {
+            List {
+                Section {
+                    pairingPanel
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+
+                    statusPanel
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+
+                Section {
+                    ForEach(filteredApps) { app in
+                        Button {
+                            jitManager.enableJIT(for: app)
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "app.fill")
+                                    .font(.system(size: 21))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 38, height: 38)
+                                    .background(Color(uiColor: .tertiarySystemBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(app.name)
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(app.bundleIdentifier)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 8)
+
+                                if jitManager.isProcessing {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .padding(.vertical, 5)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(jitManager.isProcessing || !pairingManager.hasPairingFile)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
             .navigationTitle("Hedgehog")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $searchText, prompt: "Search apps")
+            .searchable(text: $searchText, prompt: "Search applications")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        isShowingScripts = true
-                    } label: {
-                        Image(systemName: "doc.text")
-                    }
-                    .accessibilityLabel("Manage JavaScript scripts")
-
-                    Button {
                         isShowingPairingImporter = true
                     } label: {
-                        Image(systemName: "doc.badge.plus")
+                        Image(systemName: "square.and.arrow.down")
                     }
                     .accessibilityLabel("Import pairing file")
-
-                    Button {
-                        isShowingConnectionSettings = true
-                    } label: {
-                        Image(systemName: "network")
-                    }
-                    .accessibilityLabel("Connection settings")
 
                     Button {
                         if pairingManager.isPairing {
@@ -107,149 +175,111 @@ struct ContentView: View {
                             pairingManager.startOnDevicePairing()
                         }
                     } label: {
-                        Image(systemName: pairingManager.isPairing ? "xmark.circle" : "iphone.gen3.radiowaves.left.and.right")
+                        Image(systemName: pairingManager.isPairing ? "xmark" : "iphone.gen3.radiowaves.left.and.right")
                     }
                     .accessibilityLabel(pairingManager.isPairing ? "Cancel pairing" : "Pair this device")
                 }
             }
-            .sheet(isPresented: $isShowingConnectionSettings) {
-                ConnectionSettingsView()
-            }
-            .sheet(isPresented: $isShowingScripts) {
-                ScriptLibraryView()
-            }
-            .fileImporter(
-                isPresented: $isShowingPairingImporter,
-                allowedContentTypes: PairingFileStore.supportedContentTypes,
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    do {
-                        try pairingManager.importPairingFile(from: url)
-                        importError = nil
-                    } catch {
-                        importError = error.localizedDescription
-                    }
-                case .failure(let error):
-                    importError = error.localizedDescription
-                }
-            }
-            .confirmationDialog(
-                externalRequestTitle,
-                isPresented: Binding(
-                    get: { jitManager.pendingExternalRequest != nil },
-                    set: { isPresented in
-                        if !isPresented { jitManager.rejectExternalRequest() }
-                    }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button(externalRequestActionTitle) {
-                    jitManager.approveExternalRequest()
-                }
-                Button("Cancel", role: .cancel) {
-                    jitManager.rejectExternalRequest()
-                }
-            } message: {
-                Text(externalRequestDescription)
-            }
-            .alert(
-                "Import Error",
-                isPresented: Binding(
-                    get: { importError != nil },
-                    set: { if !$0 { importError = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) { importError = nil }
-            } message: {
-                Text(importError ?? "")
-            }
         }
-        .preferredColorScheme(.dark)
     }
 
     private var pairingPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Image(systemName: pairingManager.hasPairingFile ? "lock.shield.fill" : "lock.slash")
-                    .foregroundStyle(pairingManager.hasPairingFile ? .green : .orange)
-                Text(pairingManager.hasPairingFile ? "Device paired" : "Device not paired")
-                    .font(.headline)
-                    .foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: pairingManager.hasPairingFile ? "checkmark.shield.fill" : "iphone.slash")
+                    .font(.title3)
+                    .foregroundStyle(pairingManager.hasPairingFile ? .green : .secondary)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pairingManager.hasPairingFile ? "Device connected" : "Pair your device")
+                        .font(.headline)
+                    Text(pairingManager.statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
                 Spacer()
+
                 if pairingManager.isPairing {
-                    ProgressView().tint(.white)
+                    ProgressView()
                 }
             }
-
-            Text(pairingManager.statusMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
 
             if let deviceName = pairingManager.pairedDeviceName {
-                Text([deviceName, pairingManager.pairedDeviceModel ?? ""]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · "))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            if let exportURL = pairingManager.exportURL {
-                ShareLink(item: exportURL) {
-                    Label("Share pairing file", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
+                Label(
+                    [deviceName, pairingManager.pairedDeviceModel ?? ""]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · "),
+                    systemImage: "desktopcomputer"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             if let pin = pairingManager.pinCode {
                 Text(pin)
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .font(.system(size: 30, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
             }
 
             HStack(spacing: 10) {
-                Button("Pair on this device") {
+                Button {
                     pairingManager.startOnDevicePairing()
+                } label: {
+                    Label(pairingManager.isPairing ? "Pairing…" : "Pair device", systemImage: "link")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(pairingManager.isPairing)
+                .disabled(pairingManager.isPairing || pairingManager.hasPairingFile)
 
-                Button("Import file") {
-                    isShowingPairingImporter = true
+                if pairingManager.hasPairingFile {
+                    if let exportURL = pairingManager.exportURL {
+                        ShareLink(item: exportURL) {
+                            Image(systemName: "square.and.arrow.up")
+                                .frame(minWidth: 38, minHeight: 34)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Share pairing file")
+                    }
+                } else {
+                    Button {
+                        isShowingPairingImporter = true
+                    } label: {
+                        Label("Import", systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(surfaceColor)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal)
+        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var statusHeader: some View {
+    private var statusPanel: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(jitManager.isProcessing ? Color.orange : Color.gray)
-                .frame(width: 9, height: 9)
+            if jitManager.isProcessing {
+                ProgressView()
+            } else {
+                Circle()
+                    .fill(jitManager.statusMessage.localizedCaseInsensitiveContains("failed") ? .red : .secondary)
+                    .frame(width: 8, height: 8)
+            }
+
             Text(jitManager.statusMessage)
                 .font(.subheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.secondary)
                 .lineLimit(2)
-            Spacer(minLength: 4)
-            if jitManager.isProcessing {
-                ProgressView().tint(.white)
-            }
+
+            Spacer(minLength: 0)
         }
         .padding(12)
-        .background(surfaceColor)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var externalRequestTitle: String {
