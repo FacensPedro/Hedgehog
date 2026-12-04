@@ -5,9 +5,13 @@ Hedgehog is a lightweight iOS JIT enabler. It uses the StikJIT runtime and imple
 ## Features
 
 - StikDebug-compatible `stikdebug://enable-jit`, `stikdebug://launch-app`, and `stikdebug://kill-process` URL handlers, with `stikjit://` and native `hedgehog://` aliases.
-- On-device iDevice pairing on iOS/iPadOS 27 and later, using the same Remote Pairing FFI flow and Bonjour service type as StikDebug.
+- On-device iDevice pairing on iOS/iPadOS 27 and later, including Local Network permission preflight, PIN notifications, cancellation, connection timeouts, and remote-device pairing verification.
+- Remote pairing files are exported separately and can be shared; they do not overwrite the pairing file used by Hedgehog itself.
+- Pairing files are validated through iDevice FFI, migrated from legacy file names, mirrored to Documents for Finder/Files access, and protected with restrictive file permissions.
+- Configurable iDevice IPv4 address and Remote Pairing port, with Bonjour discovery when the port is not specified.
+- The silent-audio keep-alive is started only for a user-initiated pairing operation and stopped on success, failure, or cancellation; it does not request location access.
 - Import support for `.mobiledevicepairing`, `.mobiledevicepair`, and plist pairing files on earlier supported systems.
-- StikJIT universal and legacy scripts, plus custom base64 scripts passed by compatible callers.
+- StikJIT universal and legacy scripts, custom base64 scripts passed by compatible callers, and an importable script library with size and UTF-8 validation.
 - DDI files cached on disk and memory-mapped by StikJIT rather than copied into long-lived application buffers.
 - Bounded JIT page-command batches: at most 128 pages (2,432 bytes) are buffered at once, instead of allocating a command array for the entire JIT region.
 - A single serial JIT work queue. RSD, process-control, pairing, and debug handles are released when their operations finish.
@@ -34,7 +38,13 @@ stikdebug://kill-process?pid=<process id>
 stikdebug://kill-process?name=<process executable name>
 ```
 
-Hedgehog asks for confirmation before executing an external JIT request.
+Hedgehog asks for confirmation before executing an external JIT, launch, or process-termination request.
+
+Custom scripts can be imported from the Scripts toolbar action. They are stored under `Documents/Scripts`, limited to 1 MB, and can be requested by filename through the StikDebug `script-name` parameter.
+
+## Pairing and connection
+
+The app uses the same Bonjour service type and iDevice Remote Pairing APIs as StikDebug. Pairing with the current iPhone or iPad stores the local pairing file. Pairing a different device exports a separate file and keeps the current local pairing intact. The RSD IPv4 address and port can be configured in Connection Settings; leaving the port blank enables Bonjour discovery.
 
 ## Build
 

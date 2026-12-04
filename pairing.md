@@ -1,28 +1,44 @@
 # Pairing Guide — Hedgehog
 
-Hedgehog uses the same iDevice Remote Pairing file format as StikDebug. Keep the pairing file private: it contains credentials for your device.
+Hedgehog uses the iDevice Remote Pairing file format and the same pairable-host Bonjour service contract as StikDebug. Pairing files contain credentials and must remain private.
 
-## On-device pairing (iOS/iPadOS 27+)
+## Pair this iPhone or iPad (iOS/iPadOS 27+)
 
-1. Open Hedgehog on the iPhone or iPad that will use JIT.
-2. Select **Pair on this device**.
-3. Allow local network access when iOS asks.
-4. Complete the pairing prompt shown by iOS. Hedgehog displays the pairing PIN in the pairing panel when the Remote Pairing service requests it; follow the instructions shown by the system.
-5. Hedgehog saves the pairing data as `Application Support/Pairing/pairingFile.plist`.
+1. Open Hedgehog and select **Pair this device**.
+2. Allow Local Network access when iOS asks. The app checks the permission before advertising the service.
+3. Open **Settings → Privacy & Security → Developer Mode**.
+4. Select the Hedgehog/StikDebug pairing host shown on the pairing screen.
+5. Enter the six-digit code shown in Hedgehog or in its notification.
+6. Hedgehog validates and stores the pairing file. The current local pairing file is preserved unless a new local pairing succeeds.
 
-Hedgehog advertises the same `_remotepairing-pairable-host._tcp` Bonjour service and uses the same `pairable_host_prepare` / `pairable_host_accept_fd` iDevice FFI operations as StikDebug. The advertised host name uses the `StikDebug-` prefix so the system pairing flow recognizes the same protocol.
+The pairing flow advertises `_remotepairing-pairable-host._tcp`, uses `pairable_host_prepare` and `pairable_host_accept_fd`, detects whether the connecting device is local or remote, and verifies remote pairings over `_remotepairing._tcp`.
+
+## Pair a different iPhone or iPad
+
+1. Start **Pair this device** on Hedgehog.
+2. On the other device, open **Settings → Privacy & Security → Developer Mode** and choose the advertised Hedgehog/StikDebug host.
+3. Enter the PIN shown by Hedgehog.
+4. After remote pairing verification, Hedgehog creates a separate export file.
+5. Use **Share pairing file** to transfer it to the other device or to a trusted computer.
+
+Remote pairing does not replace Hedgehog's local pairing file. Import the exported file on the other device if it will be used there.
 
 ## Import an existing pairing file
 
-On iOS/iPadOS 26, or whenever on-device pairing is unavailable:
+1. Generate a pairing file using a supported pairing tool.
+2. Transfer the `.mobiledevicepairing`, `.mobiledevicepair`, or plist file to the Files app.
+3. Open Hedgehog and choose **Import pairing file**, or open the file from Files and select Hedgehog.
+4. Hedgehog validates the file through the iDevice FFI before saving it.
 
-1. Generate the pairing file with a supported tool such as `idevice_pair`, JitterbugPair, or iloader on a computer.
-2. Transfer the `.mobiledevicepairing` or `.mobiledevicepair` file to the Files app.
-3. Open Hedgehog and choose **Import file**, or open the pairing file from Files and share it with Hedgehog.
-4. Hedgehog validates the file through iDevice FFI and stores it with private file permissions.
+The active pairing file is stored in Application Support and mirrored to Documents for Finder/Files access. Legacy `rp_pairing_file.plist` locations are migrated when the app starts.
 
-## Re-pairing
+## RSD connection settings
 
-Resetting or changing the device passcode, restoring the device, or invalidating its trust record can invalidate the pairing file. Import or create a new pairing file in that case.
+The default tunnel endpoint is `10.7.0.1`. Open **Connection Settings** to override the IPv4 address or enter a Remote Pairing port. Leave the port empty to discover it through Bonjour. A manual port should only be used when automatic discovery cannot resolve the endpoint.
 
-Do not attach pairing files to bug reports, commit them to Git repositories, or share them with other people.
+## Security and cleanup
+
+- Pairing files are private credentials. Do not commit them, attach them to logs, or send them to untrusted people.
+- Hedgehog stores its active pairing file with owner-only permissions and iOS file protection.
+- If a device is restored, its trust record changes, or the pairing file stops working, import or create a new pairing file.
+- Cancelling pairing closes the listener and accepted socket and preserves the existing active pairing file.

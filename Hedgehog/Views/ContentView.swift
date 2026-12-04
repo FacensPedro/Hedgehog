@@ -7,6 +7,8 @@ struct ContentView: View {
 
     @State private var searchText = ""
     @State private var isShowingPairingImporter = false
+    @State private var isShowingScripts = false
+    @State private var isShowingConnectionSettings = false
     @State private var importError: String?
 
     private let supportedApps = SupportedApp.defaultList
@@ -78,11 +80,25 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
+                        isShowingScripts = true
+                    } label: {
+                        Image(systemName: "doc.text")
+                    }
+                    .accessibilityLabel("Manage JavaScript scripts")
+
+                    Button {
                         isShowingPairingImporter = true
                     } label: {
                         Image(systemName: "doc.badge.plus")
                     }
                     .accessibilityLabel("Import pairing file")
+
+                    Button {
+                        isShowingConnectionSettings = true
+                    } label: {
+                        Image(systemName: "network")
+                    }
+                    .accessibilityLabel("Connection settings")
 
                     Button {
                         if pairingManager.isPairing {
@@ -95,6 +111,12 @@ struct ContentView: View {
                     }
                     .accessibilityLabel(pairingManager.isPairing ? "Cancel pairing" : "Pair this device")
                 }
+            }
+            .sheet(isPresented: $isShowingConnectionSettings) {
+                ConnectionSettingsView()
+            }
+            .sheet(isPresented: $isShowingScripts) {
+                ScriptLibraryView()
             }
             .fileImporter(
                 isPresented: $isShowingPairingImporter,
@@ -134,7 +156,7 @@ struct ContentView: View {
                 Text(externalRequestDescription)
             }
             .alert(
-                "Pairing File Error",
+                "Import Error",
                 isPresented: Binding(
                     get: { importError != nil },
                     set: { if !$0 { importError = nil } }
@@ -165,6 +187,21 @@ struct ContentView: View {
             Text(pairingManager.statusMessage)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if let deviceName = pairingManager.pairedDeviceName {
+                Text([deviceName, pairingManager.pairedDeviceModel ?? ""]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · "))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let exportURL = pairingManager.exportURL {
+                ShareLink(item: exportURL) {
+                    Label("Share pairing file", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
+            }
 
             if let pin = pairingManager.pinCode {
                 Text(pin)

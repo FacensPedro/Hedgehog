@@ -40,19 +40,31 @@ struct StikDebugRequest: Identifiable, Equatable {
         switch host {
         case "enable-jit":
             let compatibleBundleID = bundleID ?? value(["app"])
-            guard compatibleBundleID != nil || pidValue != nil else { return nil }
+            guard compatibleBundleID.map(isValidBundleIdentifier) == true || pidValue != nil else {
+                return nil
+            }
+
+            let scriptData = normalizeBase64URL(value(["script-data", "scriptData", "script_data"]))
+            if value(["script-data", "scriptData", "script_data"]) != nil && scriptData == nil {
+                return nil
+            }
+
+            let callback = value(["callback", "scheme"])
+            guard callback == nil || callback.map(isValidCallbackScheme) == true else {
+                return nil
+            }
 
             return StikDebugRequest(
                 action: .enableJIT,
                 bundleIdentifier: compatibleBundleID,
                 processID: pidValue,
-                scriptDataBase64: normalizeBase64URL(value(["script-data", "scriptData", "script_data"])),
+                scriptDataBase64: scriptData,
                 scriptName: value(["script-name", "scriptName", "script_name"]),
-                callbackScheme: value(["callback", "scheme"])
+                callbackScheme: callback
             )
 
         case "launch-app":
-            guard let bundleID, !bundleID.isEmpty else { return nil }
+            guard let bundleID, isValidBundleIdentifier(bundleID) else { return nil }
             return StikDebugRequest(
                 action: .launchApp,
                 bundleIdentifier: bundleID,
@@ -66,7 +78,8 @@ struct StikDebugRequest: Identifiable, Equatable {
             let target: StikDebugKillTarget
             if let pidValue {
                 target = .pid(pidValue)
-            } else if let name = value(["name", "process-name", "processName", "process_name"]) {
+            } else if let name = value(["name", "process-name", "processName", "process_name"]),
+                      isValidProcessName(name) {
                 target = .name(name)
             } else {
                 return nil
@@ -92,14 +105,40 @@ struct StikDebugRequest: Identifiable, Equatable {
             processID: nil,
             scriptDataBase64: nil,
             scriptName: nil,
-            callbackScheme: app.urlScheme
+            callbackScheme: isValidCallbackScheme(app.urlScheme) ? app.urlScheme : nil
         )
     }
 
+    static func isValidCallbackScheme(_ value: String) -> Bool {
+        guard value.count <= 64,
+              let first = value.first,
+              first.isASCII,
+              first.isLetter else { return false }
+
+        return value.unicodeScalars.dropFirst().allSatisfy { scalar in
+            CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
+                .contains(scalar)
+        }
+    }
+
+    private static func isValidBundleIdentifier(_ value: String) -> Bool {
+        guard !value.isEmpty, value.count <= 255 else { return false }
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+        return parts.count >= 2 && parts.allSatisfy { part in
+            !part.isEmpty && part.unicodeScalars.allSatisfy(allowed.contains)
+        }
+    }
+
+    private static func isValidProcessName(_ value: String) -> Bool {
+        !value.isEmpty &&
+        value == (value as NSString).lastPathComponent &&
+        !value.contains("\\")
+    }
+
     private static func normalizeBase64URL(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let unescaped = value.removingPercentEncoding ?? value
-        var base64 = unescaped
+        guard let value, value.utf8.count <= ScriptStore.maximumScriptBytes * 2 else { return nil }
+        var base64 = value
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
             .replacingOccurrences(of: " ", with: "+")
@@ -107,6 +146,7 @@ struct StikDebugRequest: Identifiable, Equatable {
         if remainder != 0 {
             base64 += String(repeating: "=", count: 4 - remainder)
         }
+
         return base64
     }
 }

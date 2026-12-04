@@ -12,14 +12,51 @@ enum PairingFileStore {
     ]
 
     static var url: URL {
-        directoryURL.appendingPathComponent(fileName)
+        supportDirectory.appendingPathComponent(fileName)
     }
 
     static var exists: Bool {
         FileManager.default.isReadableFile(atPath: url.path)
     }
 
-    static func importFromPicker(_ sourceURL: URL) throws {
+    @discardableResult
+    static func validatedURL(fileManager: FileManager = .default) throws -> URL {
+        try fileManager.createDirectory(
+            at: supportDirectory,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+
+        let candidates = [
+            documentsURL,
+            legacyDocumentsURL,
+            legacySupportURL,
+            url
+        ]
+
+        let source = candidates.first(where: { isValidPairingFile(at: $0) })
+        guard let source else {
+            throw PairingStoreError.invalidPairingFile
+        }
+
+        if source.standardizedFileURL != url.standardizedFileURL {
+            try replaceItem(at: url, with: source, fileManager: fileManager)
+        }
+
+        try protectPairingFile(at: url, fileManager: fileManager)
+
+        if source.standardizedFileURL != documentsURL.standardizedFileURL {
+            try replaceItem(at: documentsURL, with: url, fileManager: fileManager)
+        }
+        try protectPairingFile(at: documentsURL, fileManager: fileManager)
+        removeLegacyCopies(fileManager: fileManager)
+        return url
+    }
+
+    static func importFromPicker(
+        _ sourceURL: URL,
+        fileManager: FileManager = .default
+    ) throws {
         let accessing = sourceURL.startAccessingSecurityScopedResource()
         defer {
             if accessing {
@@ -27,66 +64,198 @@ enum PairingFileStore {
             }
         }
 
-        guard FileManager.default.isReadableFile(atPath: sourceURL.path) else {
+        guard fileManager.isReadableFile(atPath: sourceURL.path) else {
             throw CocoaError(.fileReadNoPermission)
         }
-
-        var pairingFile: OpaquePointer?
-        try checkFFI(sourceURL.path.withCString {
-            rp_pairing_file_read($0, &pairingFile)
-        }, fallback: "The selected file is not a valid iDevice pairing file.")
-
-        guard let pairingFile else {
+        guard isValidPairingFile(at: sourceURL) else {
             throw PairingStoreError.invalidPairingFile
         }
-        defer { rp_pairing_file_free(pairingFile) }
 
-        try save(pairingFile)
+        try replace(with: sourceURL, fileManager: fileManager)
+    }
+
+    static func replace(
+        with sourceURL: URL,
+        fileManager: FileManager = .default
+    ) throws {
+        guard isValidPairingFile(at: sourceURL) else {
+            throw PairingStoreError.invalidPairingFile
+        }
+
+        try fileManager.createDirectory(
+            at: supportDirectory,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+
+        if sourceURL.standardizedFileURL != url.standardizedFileURL {
+            try replaceItem(at: url, with: sourceURL, fileManager: fileManager)
+        }
+        try protectPairingFile(at: url, fileManager: fileManager)
+
+        if sourceURL.standardizedFileURL != documentsURL.standardizedFileURL {
+            try replaceItem(at: documentsURL, with: url, fileManager: fileManager)
+        } else {
+            try replaceItem(at: url, with: sourceURL, fileManager: fileManager)
+        }
+        try protectPairingFile(at: documentsURL, fileManager: fileManager)
+        removeLegacyCopies(fileManager: fileManager)
     }
 
     static func save(_ pairingFile: OpaquePointer) throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(
-            at: directoryURL,
+            at: supportDirectory,
             withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
         )
 
-        let temporaryURL = directoryURL.appendingPathComponent(UUID().uuidString + ".tmp")
+        let temporaryURL = supportDirectory.appendingPathComponent(UUID().uuidString + ".tmp")
         defer { try? fileManager.removeItem(at: temporaryURL) }
 
-        try checkFFI(temporaryURL.path.withCString {
-            rp_pairing_file_write(pairingFile, $0)
-        }, fallback: "Could not write the pairing file.")
-
-        try fileManager.setAttributes(
-            [.posixPermissions: 0o600,
-             .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: temporaryURL.path
+        try checkFFI(
+            temporaryURL.path.withCString { rp_pairing_file_write(pairingFile, $0) },
+            fallback: "Could not write the pairing file."
         )
 
-        if fileManager.fileExists(atPath: url.path) {
-            _ = try fileManager.replaceItemAt(url, withItemAt: temporaryURL)
-        } else {
-            try fileManager.moveItem(at: temporaryURL, to: url)
+        guard isValidPairingFile(at: temporaryURL) else {
+            throw PairingStoreError.invalidPairingFile
         }
 
+        try protectPairingFile(at: temporaryURL, fileManager: fileManager)
+        try replaceItem(at: url, with: temporaryURL, fileManager: fileManager)
+        try protectPairingFile(at: url, fileManager: fileManager)
+        try replaceItem(at: documentsURL, with: url, fileManager: fileManager)
+        try protectPairingFile(at: documentsURL, fileManager: fileManager)
+        removeLegacyCopies(fileManager: fileManager)
+    }
+
+    static func saveExport(
+        _ pairingFile: OpaquePointer,
+        deviceName: String,
+        deviceUDID: String?
+    ) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Hedgehog-Pairing-Exports", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        )
+
+        let safeName = sanitize(deviceUDID ?? deviceName)
+        let exportURL = directory.appendingPathComponent("\(safeName)-\(UUID().uuidString.prefix(8)).mobiledevicepairing")
+
+        do {
+            try checkFFI(
+                exportURL.path.withCString { rp_pairing_file_write(pairingFile, $0) },
+                fallback: "Could not create the pairing export."
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: exportURL)
+            throw error
+        }
+
+        guard isValidPairingFile(at: exportURL) else {
+            try? FileManager.default.removeItem(at: exportURL)
+            throw PairingStoreError.invalidPairingFile
+        }
+        try protectPairingFile(at: exportURL, fileManager: .default)
+        return exportURL
+    }
+
+    static func remove(fileManager: FileManager = .default) throws {
+        for candidate in [url, documentsURL, legacyDocumentsURL, legacySupportURL] {
+            if fileManager.fileExists(atPath: candidate.path) {
+                try fileManager.removeItem(at: candidate)
+            }
+        }
+    }
+
+    private static func isValidPairingFile(at fileURL: URL) -> Bool {
+        guard FileManager.default.isReadableFile(atPath: fileURL.path) else { return false }
+        var pairingFile: OpaquePointer?
+        let error = fileURL.path.withCString { rp_pairing_file_read($0, &pairingFile) }
+        if let error {
+            idevice_error_free(error)
+            rp_pairing_file_free(pairingFile)
+            return false
+        }
+        guard let pairingFile else { return false }
+        rp_pairing_file_free(pairingFile)
+        return true
+    }
+
+    private static func replaceItem(
+        at destination: URL,
+        with source: URL,
+        fileManager: FileManager
+    ) throws {
+        guard source.standardizedFileURL != destination.standardizedFileURL else { return }
+
+        try fileManager.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        let temporary = destination.deletingLastPathComponent()
+            .appendingPathComponent(UUID().uuidString + ".tmp")
+        defer { try? fileManager.removeItem(at: temporary) }
+
+        try fileManager.copyItem(at: source, to: temporary)
+        try protectPairingFile(at: temporary, fileManager: fileManager)
+
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try fileManager.replaceItemAt(destination, withItemAt: temporary)
+        } else {
+            try fileManager.moveItem(at: temporary, to: destination)
+        }
+    }
+
+    private static func protectPairingFile(
+        at fileURL: URL,
+        fileManager: FileManager
+    ) throws {
         try fileManager.setAttributes(
-            [.posixPermissions: 0o600,
-             .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: url.path
+            [
+                .posixPermissions: 0o600,
+                .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
+            ],
+            ofItemAtPath: fileURL.path
         )
     }
 
-    static func remove() throws {
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        try FileManager.default.removeItem(at: url)
+    private static func removeLegacyCopies(fileManager: FileManager) {
+        for legacyURL in [legacyDocumentsURL, legacySupportURL]
+        where fileManager.fileExists(atPath: legacyURL.path) {
+            try? fileManager.removeItem(at: legacyURL)
+        }
     }
 
-    private static var directoryURL: URL {
+    private static func sanitize(_ value: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let result = String(value.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+        return String(result.prefix(64)).isEmpty ? "device" : String(result.prefix(64))
+    }
+
+    private static var supportDirectory: URL {
         FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Pairing", isDirectory: true)
+    }
+
+    private static var documentsURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(fileName)
+    }
+
+    private static var legacyDocumentsURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("rp_pairing_file.plist")
+    }
+
+    private static var legacySupportURL: URL {
+        supportDirectory.appendingPathComponent("rp_pairing_file.plist")
     }
 
     private static func checkFFI(
@@ -107,7 +276,7 @@ enum PairingStoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidPairingFile:
-            return "The selected file is not a valid iDevice pairing file."
+            return "The pairing file is missing, unreadable, or invalid."
         case .ffi(let message):
             return message
         }
