@@ -22,7 +22,9 @@ Hedgehog is the JIT enabler. The JIT pool and executable-memory allocator belong
 
 ## Compatibility
 
-Hedgehog keeps its own bundle identifier, `com.hedgehog.app`, while registering the StikDebug URL schemes and the pairing Bonjour service contract. It does not claim StikDebug's bundle identifier or application group.
+Hedgehog keeps its own bundle identifier, `com.hedgehog.app`, and exposes the StikDebug-compatible URL contract plus the dedicated `hedgehog://` scheme. It does not claim StikDebug's bundle identifier or application group.
+
+iDeck integrates directly through `hedgehog://enable-jit`. When Hedgehog is installed, iDeck prefers this dedicated scheme, sends its running PID and bundled universal JIT script, and Hedgehog starts the JIT operation automatically without an approval dialog. The existing `stikdebug://` and `stikjit://` paths remain available for other compatible apps. The automatic path applies only to JIT requests; launch and process-termination requests still require confirmation.
 
 When both StikDebug and Hedgehog are installed, iOS does not provide a reliable way for two apps to own the same custom URL scheme. For deterministic routing, use one handler for `stikdebug://` at a time. The caller's URL format remains unchanged.
 
@@ -38,7 +40,7 @@ stikdebug://kill-process?pid=<process id>
 stikdebug://kill-process?name=<process executable name>
 ```
 
-Hedgehog asks for confirmation before executing an external JIT, launch, or process-termination request.
+Hedgehog automatically accepts the dedicated `hedgehog://enable-jit` handoff from iDeck. Requests received through the StikDebug aliases, and all external launch or process-termination requests, still require confirmation.
 
 Custom scripts can be imported from the Scripts toolbar action. They are stored under `Documents/Scripts`, limited to 1 MB, and can be requested by filename through the StikDebug `script-name` parameter.
 
