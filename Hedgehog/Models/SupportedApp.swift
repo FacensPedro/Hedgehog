@@ -5,7 +5,6 @@ struct SupportedApp: Identifiable, Hashable {
     let name: String
     let bundleIdentifier: String
     let urlScheme: String
-    let category: String
 }
 
 extension SupportedApp {
