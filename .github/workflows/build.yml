@@ -50,6 +50,10 @@ jobs:
           test -d "$APP"
           test -f "$APP/universal.js"
           test -f "$APP/legacy.js"
+          test -f "$APP/Geode.js"
+          test -f "$APP/maciOS.js"
+          node --check Hedgehog/Resources/Scripts/Geode.js
+          node --check Hedgehog/Resources/Scripts/maciOS.js
           plutil -lint "$APP/Info.plist"
           # The built app, not the source file: these were lost while XcodeGen rewrote it.
           plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist"; }
