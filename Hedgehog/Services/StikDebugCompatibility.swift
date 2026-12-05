@@ -105,7 +105,7 @@ struct StikDebugRequest: Identifiable, Equatable {
             processID: nil,
             scriptDataBase64: nil,
             scriptName: nil,
-            callbackScheme: isValidCallbackScheme(app.callbackScheme) ? app.callbackScheme : nil
+            callbackScheme: nil
         )
     }
 
