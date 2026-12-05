@@ -71,7 +71,7 @@ enum RemoteAppLauncher {
             throw RemoteLaunchError.invalidBundleIdentifier
         }
 
-        return try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { _, _, remoteServer in
+        return try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { currentAdapter, currentHandshake, remoteServer in
             var processControl: OpaquePointer?
             if let error = process_control_new(remoteServer, &processControl) {
                 let message = consume(error: error, fallback: "Could not open iDevice process control")
@@ -84,22 +84,31 @@ enum RemoteAppLauncher {
             defer { process_control_free(processControl) }
 
             var processID: UInt64 = 0
-            try checkFFI(
-                bundleIdentifier.withCString {
-                    process_control_launch_app(
-                        processControl,
-                        $0,
-                        nil,
-                        0,
-                        nil,
-                        0,
-                        startSuspended,
-                        killExisting,
-                        &processID
-                    )
-                },
-                fallback: "The iDevice could not launch the requested application"
-            )
+            let launchError = bundleIdentifier.withCString {
+                process_control_launch_app(
+                    processControl,
+                    $0,
+                    nil,
+                    0,
+                    nil,
+                    0,
+                    startSuspended,
+                    killExisting,
+                    &processID
+                )
+            }
+            if let launchError {
+                let detail = consume(error: launchError, fallback: "The iDevice could not launch the requested application")
+                if detail.localizedCaseInsensitiveContains("expected integer pid in launch app response"),
+                   let recoveredPID = try? resolveRunningPID(
+                    bundleIdentifier: bundleIdentifier,
+                    adapter: currentAdapter,
+                    handshake: currentHandshake
+                   ) {
+                    return recoveredPID
+                }
+                throw RemoteLaunchError.device(detail)
+            }
 
             guard processID > 0, processID <= UInt64(Int32.max) else {
                 throw RemoteLaunchError.invalidProcessIdentifier
@@ -162,6 +171,80 @@ enum RemoteAppLauncher {
             }
             try checkFFI(signalError, fallback: "Could not terminate the requested process")
         }
+    }
+
+    private static func resolveRunningPID(
+        bundleIdentifier: String,
+        adapter: OpaquePointer,
+        handshake: OpaquePointer
+    ) throws -> Int32? {
+        var installationClient: OpaquePointer?
+        try checkFFI(
+            installation_proxy_connect_rsd(adapter, handshake, &installationClient),
+            fallback: "Could not open InstallationProxy to recover the launched process"
+        )
+        guard let installationClient else { throw RemoteLaunchError.appServiceUnavailable }
+        defer { installation_proxy_client_free(installationClient) }
+
+        var rawApps: UnsafeMutableRawPointer?
+        var appCount = 0
+        try checkFFI(
+            installation_proxy_get_apps(installationClient, nil, nil, 0, &rawApps, &appCount),
+            fallback: "Could not read installed application metadata"
+        )
+        guard let rawApps, appCount > 0 else { return nil }
+        let apps = rawApps.assumingMemoryBound(to: plist_t?.self)
+        var executable: String?
+        defer {
+            for index in 0..<appCount { plist_free(apps[index]) }
+            idevice_data_free(
+                rawApps.assumingMemoryBound(to: UInt8.self),
+                UInt(appCount * MemoryLayout<plist_t?>.stride)
+            )
+        }
+        for index in 0..<appCount {
+            var binaryPlist: UnsafeMutablePointer<CChar>?
+            var binaryLength: UInt32 = 0
+            guard plist_to_bin(apps[index], &binaryPlist, &binaryLength) == PLIST_ERR_SUCCESS,
+                  let binaryPlist, binaryLength > 0 else { continue }
+            let data = Data(bytes: binaryPlist, count: Int(binaryLength))
+            plist_mem_free(binaryPlist)
+            guard let dictionary = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                  dictionary["CFBundleIdentifier"] as? String == bundleIdentifier,
+                  let name = dictionary["CFBundleExecutable"] as? String,
+                  !name.isEmpty else { continue }
+            executable = name
+            break
+        }
+        guard let executable else { return nil }
+
+        var appService: OpaquePointer?
+        try checkFFI(
+            app_service_connect_rsd(adapter, handshake, &appService),
+            fallback: "Could not open AppService to recover the launched process"
+        )
+        guard let appService else { throw RemoteLaunchError.appServiceUnavailable }
+        defer { app_service_free(appService) }
+
+        var processes: UnsafeMutablePointer<ProcessTokenC>?
+        var processCount: UInt = 0
+        try checkFFI(
+            app_service_list_processes(appService, &processes, &processCount),
+            fallback: "Could not list processes after launching the application"
+        )
+        guard let processes, processCount > 0 else { return nil }
+        defer { app_service_free_process_list(processes, processCount) }
+
+        let matches = (0..<Int(processCount)).compactMap { index -> Int32? in
+            guard let pathPointer = processes[index].executable_url,
+                  let path = String(validatingUTF8: pathPointer),
+                  (path as NSString).lastPathComponent == executable,
+                  let pid = Int32(exactly: processes[index].pid),
+                  pid > 0 else { return nil }
+            return pid
+        }
+        guard matches.count == 1 else { return nil }
+        return matches[0]
     }
 
     private static func resolveProcessID(
