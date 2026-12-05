@@ -74,8 +74,9 @@ enum DeviceProcessService {
             if let processes { app_service_free_process_list(processes, count) }
             throw DeviceProcessError.device(message)
         }
-        guard let processes, count > 0 else { return [] }
+        guard let processes else { return [] }
         defer { app_service_free_process_list(processes, count) }
+        guard count > 0 else { return [] }
 
         return (0..<Int(count)).compactMap { index in
             let item = processes[index]
