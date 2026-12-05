@@ -16,12 +16,12 @@ struct ContentView: View {
     @State private var isShowingPairingImporter = false
     @State private var importError: String?
 
-    private let supportedApps = SupportedApp.defaultList
     private let surfaceColor = Color(uiColor: .secondarySystemBackground)
 
     private var filteredApps: [SupportedApp] {
-        guard !searchText.isEmpty else { return supportedApps }
-        return supportedApps.filter {
+        let apps = jitManager.installedApps
+        guard !searchText.isEmpty else { return apps }
+        return apps.filter {
             $0.name.localizedCaseInsensitiveContains(searchText) ||
             $0.bundleIdentifier.localizedCaseInsensitiveContains(searchText)
         }
@@ -115,6 +115,21 @@ struct ContentView: View {
                 }
 
                 Section {
+                    if jitManager.isLoadingApps {
+                        HStack {
+                            ProgressView()
+                            Text("Discovering installed apps…")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if filteredApps.isEmpty {
+                        ContentUnavailableView(
+                            pairingManager.hasPairingFile ? "No JIT-enabled apps found" : "Pair your device first",
+                            systemImage: "app.dashed",
+                            description: Text(pairingManager.hasPairingFile
+                                ? "Hedgehog automatically detects apps installed on the paired device that have JIT entitlement."
+                                : "Installed applications will appear here after pairing.")
+                        )
+                    }
                     ForEach(filteredApps) { app in
                         Button {
                             jitManager.enableJIT(for: app)
@@ -158,9 +173,24 @@ struct ContentView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Hedgehog")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $searchText, prompt: "Search applications")
+            .searchable(text: $searchText, prompt: "Search installed apps")
+            .onAppear {
+                if pairingManager.hasPairingFile { jitManager.refreshInstalledApps() }
+            }
+            .onChange(of: pairingManager.hasPairingFile) { _, hasPairing in
+                if hasPairing {
+                    jitManager.refreshInstalledApps()
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        jitManager.refreshInstalledApps()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(!pairingManager.hasPairingFile || jitManager.isLoadingApps || jitManager.isProcessing)
+                    .accessibilityLabel("Refresh installed apps")
                     Button {
                         isShowingPairingImporter = true
                     } label: {
