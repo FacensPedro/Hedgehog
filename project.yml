@@ -25,6 +25,10 @@ targets:
         buildPhase: resources
       - path: StikJITDependency/Scripts/legacy.js
         buildPhase: resources
+      - path: Hedgehog/Resources/Scripts/Geode.js
+        buildPhase: resources
+      - path: Hedgehog/Resources/Scripts/maciOS.js
+        buildPhase: resources
     dependencies:
       - sdk: IOKit.framework
       - sdk: JavaScriptCore.framework
