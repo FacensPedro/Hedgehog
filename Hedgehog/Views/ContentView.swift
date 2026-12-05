@@ -21,7 +21,7 @@ struct ContentView: View {
     private let surfaceColor = Color(uiColor: .secondarySystemBackground)
 
     private var filteredApps: [SupportedApp] {
-        let apps = jitManager.installedApps
+        let apps = jitManager.installedApps.filter { !SupportedApp.isHedgehog($0) }
         guard !searchText.isEmpty else { return apps }
         return apps.filter {
             $0.name.localizedCaseInsensitiveContains(searchText) ||
@@ -176,7 +176,7 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $searchText, prompt: "Search installed apps")
             .onAppear {
-                if SupportedApp.isHedgehog(recentAppBundleIdentifier) {
+                if SupportedApp.isHedgehog(recentAppBundleIdentifier, name: recentAppName) {
                     recentAppBundleIdentifier = ""
                     recentAppName = ""
                 }
