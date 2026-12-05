@@ -26,18 +26,37 @@ struct DiagnosticEntry: Identifiable {
 @MainActor
 final class DiagnosticsCenter: ObservableObject {
     static let shared = DiagnosticsCenter()
+
     @Published private(set) var entries: [DiagnosticEntry] = []
-    private let maximumEntries = 500
+    private let maximumEntries = 300
+    private let maximumMessageLength = 2_048
+    private let trimBatchSize = 32
 
     func record(_ message: String, level: DiagnosticLevel = .info, category: String = "Runtime") {
-        entries.append(DiagnosticEntry(date: Date(), level: level, category: category, message: message))
+        let boundedMessage: String
+        if message.count > maximumMessageLength {
+            boundedMessage = String(message.prefix(maximumMessageLength)) + "…"
+        } else {
+            boundedMessage = message
+        }
+
+        entries.append(
+            DiagnosticEntry(
+                date: Date(),
+                level: level,
+                category: String(category.prefix(64)),
+                message: boundedMessage
+            )
+        )
+
         if entries.count > maximumEntries {
-            entries.removeFirst(entries.count - maximumEntries)
+            let overflow = max(trimBatchSize, entries.count - maximumEntries)
+            entries.removeFirst(min(overflow, entries.count))
         }
     }
 
     func clear() {
-        entries.removeAll(keepingCapacity: true)
+        entries.removeAll(keepingCapacity: false)
     }
 
     var exportText: String {
