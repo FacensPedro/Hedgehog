@@ -7,6 +7,8 @@ final class JITManager: ObservableObject {
     @Published private(set) var statusMessage = "Idle"
     @Published private(set) var isProcessing = false
     @Published private(set) var pendingExternalRequest: StikDebugRequest?
+    @Published private(set) var installedApps: [SupportedApp] = []
+    @Published private(set) var isLoadingApps = false
 
     private let workQueue = DispatchQueue(
         label: "com.hedgehog.jit.serial",
@@ -51,6 +53,42 @@ final class JITManager: ObservableObject {
     func rejectExternalRequest() {
         pendingExternalRequest = nil
         statusMessage = "External request cancelled"
+    }
+
+    func refreshInstalledApps() {
+        guard !isLoadingApps, !isProcessing else { return }
+        guard PairingFileStore.hasPairingFile else {
+            installedApps = []
+            return
+        }
+        isLoadingApps = true
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let result: Result<[SupportedApp], Error> = autoreleasepool {
+                do {
+                    let pairingURL = try PairingFileStore.validatedURL()
+                    let endpoint = try DeviceConnectionSettings.currentEndpoint()
+                    return .success(try RemoteAppLauncher.listDebuggableApps(
+                        pairingFile: pairingURL,
+                        endpoint: endpoint
+                    ))
+                } catch {
+                    return .failure(error)
+                }
+            }
+            DispatchQueue.main.async {
+                self.isLoadingApps = false
+                switch result {
+                case .success(let apps):
+                    self.installedApps = apps
+                    self.statusMessage = apps.isEmpty
+                        ? "No JIT-enabled apps were found on the paired device"
+                        : "Found \\(apps.count) JIT-enabled apps"
+                case .failure(let error):
+                    self.statusMessage = "App discovery failed: \\(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     func enableJIT(for app: SupportedApp) {
