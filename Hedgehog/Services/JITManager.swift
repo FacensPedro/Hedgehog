@@ -13,6 +13,8 @@ final class JITManager: ObservableObject {
         qos: .userInitiated
     )
     private var activeOperationID: UUID?
+    /// The callback of the running JIT request, opened once: on attach.
+    private var pendingCallback: String?
 
     func handleIncomingURL(_ url: URL) {
         guard let request = StikDebugRequest.parse(url) else {
@@ -25,9 +27,10 @@ final class JITManager: ObservableObject {
         }
         if url.scheme?.lowercased() == "hedgehog",
            case .enableJIT = request.action,
-           request.bundleIdentifier == "com.ideck.ideck",
+           let bundleIdentifier = request.bundleIdentifier,
+           SupportedApp.isIDeck(bundleIdentifier),
            request.scriptDataBase64 != nil {
-            enableJIT(for: request)
+            enableJIT(for: request.returning(to: request.callbackScheme ?? SupportedApp.iDeckScheme))
             return
         }
         pendingExternalRequest = request
@@ -61,6 +64,10 @@ final class JITManager: ObservableObject {
         activeOperationID = operationID
         isProcessing = true
         statusMessage = "Validating pairing and script…"
+        pendingCallback = request.callbackScheme
+        // The script answers the target's JIT requests while the target is in front,
+        // so Hedgehog has to keep running in the background for the whole session.
+        let keptAlive = PairingBackgroundAudioKeepAlive.shared.requestStart()
 
         workQueue.async { [weak self] in
             guard let self else { return }
@@ -126,7 +133,11 @@ final class JITManager: ObservableObject {
                             self.publishStatus(Self.message(for: stage), operationID: operationID)
                         },
                         progress: { message in
-                            self.publishStatus(message, operationID: operationID)
+                            if message == "hedgehog:attached" {
+                                self.didAttach(operationID: operationID, keptAlive: keptAlive)
+                            } else {
+                                self.publishStatus(message, operationID: operationID)
+                            }
                         }
                     )
 
@@ -145,6 +156,7 @@ final class JITManager: ObservableObject {
             }
 
             DispatchQueue.main.async {
+                PairingBackgroundAudioKeepAlive.shared.requestStop()
                 guard self.activeOperationID == operationID else { return }
                 self.activeOperationID = nil
                 self.isProcessing = false
@@ -152,7 +164,7 @@ final class JITManager: ObservableObject {
                 switch result {
                 case .success(let pid):
                     self.statusMessage = "JIT enabled for PID \(pid)"
-                    self.openCallback(request.callbackScheme)
+                    self.openPendingCallback()
                 case .failure(let error):
                     self.statusMessage = "JIT failed: \(error.localizedDescription)"
                 }
@@ -240,7 +252,19 @@ final class JITManager: ObservableObject {
         }
     }
 
-    private func openCallback(_ callbackScheme: String?) {
+    nonisolated private func didAttach(operationID: UUID, keptAlive: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.activeOperationID == operationID else { return }
+            self.statusMessage = keptAlive
+                ? "Debugger attached; serving JIT until the app detaches"
+                : "Debugger attached, but background audio failed: keep Hedgehog open"
+            if keptAlive { self.openPendingCallback() }
+        }
+    }
+
+    private func openPendingCallback() {
+        let callbackScheme = pendingCallback
+        pendingCallback = nil
         guard let callbackScheme,
               StikDebugRequest.isValidCallbackScheme(callbackScheme),
               let url = URL(string: "\(callbackScheme)://") else { return }
