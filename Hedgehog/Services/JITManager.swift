@@ -57,7 +57,7 @@ final class JITManager: ObservableObject {
 
     func refreshInstalledApps() {
         guard !isLoadingApps, !isProcessing else { return }
-        guard PairingFileStore.hasPairingFile else {
+        guard PairingFileStore.exists else {
             installedApps = []
             return
         }
