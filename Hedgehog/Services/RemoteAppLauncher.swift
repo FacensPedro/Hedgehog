@@ -1,8 +1,43 @@
 import Darwin
 import Foundation
+import UIKit
 @_implementationOnly import idevice
 
 enum RemoteAppLauncher {
+    static func getAppIcon(
+        bundleIdentifier: String,
+        pairingFile: URL,
+        endpoint: DeviceConnectionEndpoint
+    ) throws -> UIImage {
+        try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { adapter, handshake, _ in
+            var client: OpaquePointer?
+            try checkFFI(
+                springboard_services_connect_rsd(adapter, handshake, &client),
+                fallback: "Could not connect to iDevice SpringBoard Services"
+            )
+            guard let client else {
+                throw RemoteLaunchError.device("The iDevice SpringBoard Services client was not created.")
+            }
+            defer { springboard_services_free(client) }
+
+            var rawIconData: UnsafeMutableRawPointer?
+            var rawIconLength = 0
+            try checkFFI(
+                springboard_services_get_icon(client, bundleIdentifier, &rawIconData, &rawIconLength),
+                fallback: "Could not retrieve the application icon from the iDevice"
+            )
+            guard let rawIconData, rawIconLength > 0 else {
+                throw RemoteLaunchError.device("The iDevice returned empty application icon data.")
+            }
+            defer { free(rawIconData) }
+
+            guard let image = UIImage(data: Data(bytes: rawIconData, count: rawIconLength)) else {
+                throw RemoteLaunchError.device("The iDevice returned an unsupported application icon.")
+            }
+            return image
+        }
+    }
+
     static func listDebuggableApps(
         pairingFile: URL,
         endpoint: DeviceConnectionEndpoint
@@ -45,6 +80,7 @@ enum RemoteAppLauncher {
                 guard let dictionary = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                       let bundleID = dictionary["CFBundleIdentifier"] as? String,
                       Self.isValidBundleIdentifier(bundleID),
+                      !SupportedApp.isHedgehog(bundleID),
                       let entitlements = dictionary["Entitlements"] as? [String: Any],
                       (entitlements["get-task-allow"] as? Bool ?? (entitlements["get-task-allow"] as? NSNumber)?.boolValue ?? false) else {
                     continue
