@@ -3,6 +3,63 @@ import Foundation
 @_implementationOnly import idevice
 
 enum RemoteAppLauncher {
+    static func listDebuggableApps(
+        pairingFile: URL,
+        endpoint: DeviceConnectionEndpoint
+    ) throws -> [SupportedApp] {
+        try withRemoteServer(pairingFile: pairingFile, endpoint: endpoint) { adapter, handshake, _ in
+            var client: OpaquePointer?
+            if let error = installation_proxy_connect_rsd(adapter, handshake, &client) {
+                let message = consume(error: error, fallback: "Could not open iDevice InstallationProxy")
+                installation_proxy_client_free(client)
+                throw RemoteLaunchError.device(message)
+            }
+            guard let client else { throw RemoteLaunchError.appServiceUnavailable }
+            defer { installation_proxy_client_free(client) }
+
+            var rawApps: UnsafeMutableRawPointer?
+            var count = 0
+            try checkFFI(
+                installation_proxy_get_apps(client, nil, nil, 0, &rawApps, &count),
+                fallback: "Could not enumerate installed applications"
+            )
+            guard let rawApps, count > 0 else { return [] }
+            let apps = rawApps.assumingMemoryBound(to: plist_t?.self)
+            defer {
+                for index in 0..<count { plist_free(apps[index]) }
+                idevice_data_free(
+                    rawApps.assumingMemoryBound(to: UInt8.self),
+                    UInt(count * MemoryLayout<plist_t?>.stride)
+                )
+            }
+
+            var discovered: [SupportedApp] = []
+            discovered.reserveCapacity(count)
+            for index in 0..<count {
+                var binaryPlist: UnsafeMutablePointer<CChar>?
+                var binaryLength: UInt32 = 0
+                guard plist_to_bin(apps[index], &binaryPlist, &binaryLength) == PLIST_ERR_SUCCESS,
+                      let binaryPlist, binaryLength > 0 else { continue }
+                let data = Data(bytes: binaryPlist, count: Int(binaryLength))
+                plist_mem_free(binaryPlist)
+                guard let dictionary = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                      let bundleID = dictionary["CFBundleIdentifier"] as? String,
+                      Self.isValidBundleIdentifier(bundleID),
+                      let entitlements = dictionary["Entitlements"] as? [String: Any],
+                      (entitlements["get-task-allow"] as? Bool ?? (entitlements["get-task-allow"] as? NSNumber)?.boolValue ?? false) else {
+                    continue
+                }
+                let name = (dictionary["CFBundleDisplayName"] as? String)
+                    .flatMap { $0.isEmpty ? nil : $0 }
+                    ?? (dictionary["CFBundleName"] as? String)
+                    ?? bundleID
+                discovered.append(SupportedApp(name: name, bundleIdentifier: bundleID, urlScheme: ""))
+            }
+            return discovered.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        }
+    }
     static func launch(
         bundleIdentifier: String,
         pairingFile: URL,
@@ -244,7 +301,7 @@ enum RemoteAppLauncher {
         return try body(adapter, handshake, remoteServer)
     }
 
-    private static func isValidBundleIdentifier(_ value: String) -> Bool {
+    fileprivate static func isValidBundleIdentifier(_ value: String) -> Bool {
         guard !value.isEmpty, value.count <= 255 else { return false }
         let parts = value.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count >= 2 else { return false }
