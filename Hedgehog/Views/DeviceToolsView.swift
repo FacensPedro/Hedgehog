@@ -27,30 +27,60 @@ struct DeviceToolsView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                Picker("Tools", selection: $selectedSection) {
-                    ForEach(ToolTab.allCases) { section in
-                        Text(section.rawValue).tag(section)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-
-                Group {
-                    switch selectedSection {
-                    case .logs:
+            List {
+                Section {
+                    NavigationLink {
                         logsPanel
-                    case .processes:
+                            .navigationTitle("Console")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .onAppear { selectedSection = .logs }
+                    } label: {
+                        toolRow(title: "Console", detail: "Hedgehog runtime events", symbol: "terminal")
+                    }
+
+                    NavigationLink {
                         processesPanel
-                    case .signing:
+                            .navigationTitle("Processes")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .onAppear {
+                                selectedSection = .processes
+                                refreshProcesses()
+                            }
+                    } label: {
+                        toolRow(title: "Processes", detail: "Inspect and manage running processes", symbol: "rectangle.stack.person.crop")
+                    }
+
+                    NavigationLink {
                         signingPanel
-                    case .compatibility:
+                            .navigationTitle("Signing")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .onAppear {
+                                selectedSection = .signing
+                                loadProvisioningProfile()
+                            }
+                    } label: {
+                        toolRow(title: "Signing", detail: "Provisioning profile and validity", symbol: "checkmark.seal")
+                    }
+
+                    NavigationLink {
                         compatibilityPanel
+                            .navigationTitle("Compatibility")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .onAppear { selectedSection = .compatibility }
+                    } label: {
+                        toolRow(title: "Compatibility", detail: "StikDebug protocol and bundled scripts", symbol: "arrow.left.arrow.right")
+                    }
+
+                    NavigationLink {
+                        ScriptLibraryView()
+                    } label: {
+                        toolRow(title: "Scripts", detail: "Manage built-in and imported JavaScript", symbol: "curlybraces")
                     }
                 }
             }
-            .navigationTitle("Device Tools")
-            .navigationBarTitleDisplayMode(.inline)
+            .listStyle(.insetGrouped)
+            .navigationTitle("Tools")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -59,11 +89,10 @@ struct DeviceToolsView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(isLoadingProcesses)
+                    .accessibilityLabel("Refresh current tool")
                 }
             }
             .onAppear {
-                loadProvisioningProfile()
-                refreshProcesses()
                 diagnostics.record("Device tools opened", category: "UI")
             }
             .confirmationDialog(
@@ -82,7 +111,7 @@ struct DeviceToolsView: View {
                 }
             } message: {
                 if let selectedProcess {
-                    Text("Terminate \(selectedProcess.name) (PID \(selectedProcess.pid)) on the paired device?")
+                    Text("Terminate \\(selectedProcess.name) (PID \\(selectedProcess.pid)) on the paired device?")
                 }
             }
             .fileImporter(
@@ -95,8 +124,8 @@ struct DeviceToolsView: View {
                     guard let url = urls.first else { return }
                     do {
                         let saved = try ScriptStore.importScript(from: url)
-                        scriptMessage = "Imported \(saved.lastPathComponent)"
-                        diagnostics.record("Imported script \(saved.lastPathComponent)", level: .success, category: "Scripts")
+                        scriptMessage = "Imported \\(saved.lastPathComponent)"
+                        diagnostics.record("Imported script \\(saved.lastPathComponent)", level: .success, category: "Scripts")
                     } catch {
                         scriptMessage = error.localizedDescription
                         diagnostics.record(error.localizedDescription, level: .error, category: "Scripts")
@@ -106,6 +135,20 @@ struct DeviceToolsView: View {
                 }
             }
         }
+    }
+
+    private func toolRow(title: String, detail: String, symbol: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: symbol)
+        }
+        .padding(.vertical, 3)
     }
 
     private var logsPanel: some View {
