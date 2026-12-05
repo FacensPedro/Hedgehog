@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 struct ProvisioningProfileInfo {
     let name: String
@@ -17,27 +16,23 @@ struct ProvisioningProfileInfo {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else {
             return nil
         }
+
         let data = try Data(contentsOf: url)
-        var decoder: CMSDecoderRef?
-        guard CMSDecoderCreate(&decoder) == errSecSuccess, let decoder else {
-            throw ProvisioningProfileError.cannotDecode
-        }
-        let updateStatus = data.withUnsafeBytes { bytes in
-            CMSDecoderUpdateMessage(decoder, bytes.bindMemory(to: UInt8.self).baseAddress, data.count)
-        }
-        guard updateStatus == errSecSuccess,
-              CMSDecoderFinalizeMessage(decoder) == errSecSuccess else {
-            throw ProvisioningProfileError.cannotDecode
-        }
-        var content: CFData?
-        guard CMSDecoderCopyContent(decoder, &content) == errSecSuccess,
-              let content else {
+        let xmlStart = Data("<?xml".utf8)
+        let plistEnd = Data("</plist>".utf8)
+
+        guard let startRange = data.range(of: xmlStart),
+              let endRange = data.range(of: plistEnd, in: startRange.lowerBound..<data.endIndex),
+              endRange.upperBound > startRange.lowerBound else {
             throw ProvisioningProfileError.cannotReadContent
         }
+
+        let plistData = data.subdata(in: startRange.lowerBound..<endRange.upperBound)
         let plist = try PropertyListSerialization.propertyList(
-            from: content as Data,
+            from: plistData,
             format: nil
         )
+
         guard let dictionary = plist as? [String: Any],
               let name = dictionary["Name"] as? String,
               let expiration = dictionary["ExpirationDate"] as? Date,
@@ -47,9 +42,11 @@ struct ProvisioningProfileInfo {
               let applicationIdentifier = entitlements["application-identifier"] as? String else {
             throw ProvisioningProfileError.invalidProfile
         }
+
         let allowsDebugging = (entitlements["get-task-allow"] as? Bool)
             ?? (entitlements["get-task-allow"] as? NSNumber)?.boolValue
             ?? false
+
         return ProvisioningProfileInfo(
             name: name,
             teamIdentifier: team,
@@ -61,15 +58,15 @@ struct ProvisioningProfileInfo {
 }
 
 private enum ProvisioningProfileError: LocalizedError {
-    case cannotDecode
     case cannotReadContent
     case invalidProfile
 
     var errorDescription: String? {
         switch self {
-        case .cannotDecode: return "The embedded provisioning profile could not be decoded."
-        case .cannotReadContent: return "The provisioning profile payload could not be read."
-        case .invalidProfile: return "The embedded provisioning profile is missing required fields."
+        case .cannotReadContent:
+            return "The embedded provisioning profile payload could not be extracted."
+        case .invalidProfile:
+            return "The embedded provisioning profile is missing required fields."
         }
     }
 }
