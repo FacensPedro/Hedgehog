@@ -80,10 +80,11 @@ final class JITManager: ObservableObject {
                 self.isLoadingApps = false
                 switch result {
                 case .success(let apps):
-                    self.installedApps = apps
-                    self.statusMessage = apps.isEmpty
+                    let eligibleApps = apps.filter { !SupportedApp.isHedgehog($0.bundleIdentifier) }
+                    self.installedApps = eligibleApps
+                    self.statusMessage = eligibleApps.isEmpty
                         ? "No JIT-enabled apps were found on the paired device"
-                        : "Found \\(apps.count) JIT-enabled apps"
+                        : "Found \\(eligibleApps.count) JIT-enabled apps"
                 case .failure(let error):
                     self.statusMessage = "App discovery failed: \\(error.localizedDescription)"
                 }
