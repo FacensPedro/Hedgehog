@@ -5,6 +5,7 @@ struct ContentView: View {
     private enum Tab: Hashable {
         case jit
         case scripts
+        case tools
         case settings
     }
 
@@ -41,6 +42,12 @@ struct ContentView: View {
                 }
                 .tag(Tab.scripts)
 
+            DeviceToolsView()
+                .tabItem {
+                    Label("Tools", systemImage: "wrench.and.screwdriver")
+                }
+                .tag(Tab.tools)
+
             ConnectionSettingsView()
                 .tabItem {
                     Label("Settings", systemImage: "gearshape")
@@ -49,6 +56,14 @@ struct ContentView: View {
         }
         .tint(.accentColor)
         .preferredColorScheme(.dark)
+        .onChange(of: jitManager.statusMessage) { _, message in
+            let level: DiagnosticLevel = message.localizedCaseInsensitiveContains("failed") ? .error : .info
+            DiagnosticsCenter.shared.record(message, level: level, category: "JIT")
+        }
+        .onChange(of: pairingManager.statusMessage) { _, message in
+            let level: DiagnosticLevel = message.localizedCaseInsensitiveContains("failed") ? .error : .info
+            DiagnosticsCenter.shared.record(message, level: level, category: "Pairing")
+        }
         .fileImporter(
             isPresented: $isShowingPairingImporter,
             allowedContentTypes: PairingFileStore.supportedContentTypes,
