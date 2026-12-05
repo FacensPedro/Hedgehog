@@ -12,9 +12,21 @@ extension SupportedApp {
     static let iDeckScheme = "ideck"
     static let hedgehogBundleIdentifier = "com.hedgehog.app"
 
-    static func isHedgehog(_ bundleIdentifier: String) -> Bool {
-        bundleIdentifier == hedgehogBundleIdentifier ||
-        bundleIdentifier.hasPrefix(hedgehogBundleIdentifier + ".")
+    static func isHedgehog(_ bundleIdentifier: String, name: String? = nil) -> Bool {
+        let normalizedIdentifier = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let ownIdentifier = Bundle.main.bundleIdentifier?.lowercased()
+        let normalizedName = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+
+        return normalizedIdentifier == hedgehogBundleIdentifier ||
+            normalizedIdentifier.hasPrefix(hedgehogBundleIdentifier + ".") ||
+            normalizedIdentifier == ownIdentifier ||
+            normalizedIdentifier.hasPrefix((ownIdentifier ?? "\u{0}") + ".") ||
+            normalizedName == "hedgehog"
+    }
+
+    static func isHedgehog(_ app: SupportedApp) -> Bool {
+        isHedgehog(app.bundleIdentifier, name: app.name)
     }
 
     /// iDeck, also as re-signed by sideloaders that append a suffix to the identifier.
