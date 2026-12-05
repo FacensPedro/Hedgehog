@@ -104,7 +104,7 @@ struct StikDebugRequest: Identifiable, Equatable {
             bundleIdentifier: app.bundleIdentifier,
             processID: nil,
             scriptDataBase64: nil,
-            scriptName: nil,
+            scriptName: AutoScriptAssignments.scriptName(for: app.name),
             callbackScheme: nil
         )
     }
