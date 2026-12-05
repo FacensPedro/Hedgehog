@@ -23,7 +23,7 @@ struct DeviceToolsView: View {
     @State private var isShowingScriptImporter = false
     @State private var scriptMessage: String?
 
-    private let bundledScripts = ["universal.js", "legacy.js", "Geode.js", "maciOS.js"]
+    private let bundledScripts = ScriptStore.bundledScriptNames
 
     var body: some View {
         NavigationStack {
