@@ -73,6 +73,10 @@ enum ScriptStore {
             return .universal
         case "legacy", "legacy.js":
             return .legacy
+        case "geode", "geode.js":
+            return try bundledScript(named: "Geode")
+        case "macios", "macios.js":
+            return try bundledScript(named: "maciOS")
         default:
             break
         }
@@ -93,6 +97,13 @@ enum ScriptStore {
         }
 
         return .custom(scriptURL)
+    }
+
+    private static func bundledScript(named name: String) throws -> StikJIT.Script {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "js") else {
+            throw ScriptStoreError.notFound("\(name).js")
+        }
+        return .custom(url)
     }
 
     static func scriptNames() -> [String] {
