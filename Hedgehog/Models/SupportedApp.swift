@@ -10,6 +10,12 @@ struct SupportedApp: Identifiable, Hashable {
 extension SupportedApp {
     static let iDeckBundleIdentifier = "com.ideck.ideck"
     static let iDeckScheme = "ideck"
+    static let hedgehogBundleIdentifier = "com.hedgehog.app"
+
+    static func isHedgehog(_ bundleIdentifier: String) -> Bool {
+        bundleIdentifier == hedgehogBundleIdentifier ||
+        bundleIdentifier.hasPrefix(hedgehogBundleIdentifier + ".")
+    }
 
     /// iDeck, also as re-signed by sideloaders that append a suffix to the identifier.
     static func isIDeck(_ bundleIdentifier: String) -> Bool {
