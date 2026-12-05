@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     private enum Tab: Hashable {
         case jit
-        case scripts
         case tools
         case settings
     }
