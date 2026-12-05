@@ -10,6 +10,29 @@ struct ScriptLibraryView: View {
         NavigationStack {
             List {
                 Section {
+                    ForEach(ScriptStore.bundledScriptNames, id: \.self) { name in
+                        HStack(spacing: 12) {
+                            Image(systemName: "shippingbox")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 36, height: 36)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(name).font(.body.weight(.medium))
+                                Text(name == "universal.js" || name == "legacy.js" ? "StikJIT built-in" : "Hedgehog built-in")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                        .padding(.vertical, 3)
+                    }
+                } header: {
+                    Text("Built-in scripts")
+                } footer: {
+                    Text("Universal and Legacy are provided by StikJIT. Geode and maciOS are bundled with Hedgehog. These scripts are available to compatible StikDebug requests by filename.")
+                }
+
+                Section {
                     if scripts.isEmpty {
                         ContentUnavailableView(
                             "No Scripts Installed",
