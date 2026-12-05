@@ -33,6 +33,7 @@ final class AppIconLoader: ObservableObject {
     func load() {
         guard image == nil, loadTask == nil else { return }
         let bundleIdentifier = self.bundleIdentifier
+        let lookupBundleIdentifier = Self.canonicalBundleIdentifier(for: bundleIdentifier)
         loadTask = Task {
             defer { loadTask = nil }
             let file = Self.cacheDirectory.appendingPathComponent(Self.fileName(for: bundleIdentifier))
@@ -56,8 +57,16 @@ final class AppIconLoader: ObservableObject {
                           let endpoint = try? DeviceConnectionSettings.currentEndpoint() else {
                         return nil
                     }
-                    return try? RemoteAppLauncher.getAppIcon(
+                    if let image = try? RemoteAppLauncher.getAppIcon(
                         bundleIdentifier: bundleIdentifier,
+                        pairingFile: pairingURL,
+                        endpoint: endpoint
+                    ) {
+                        return image
+                    }
+                    guard lookupBundleIdentifier != bundleIdentifier else { return nil }
+                    return try? RemoteAppLauncher.getAppIcon(
+                        bundleIdentifier: lookupBundleIdentifier,
                         pairingFile: pairingURL,
                         endpoint: endpoint
                     )
@@ -77,7 +86,7 @@ final class AppIconLoader: ObservableObject {
                 }
             }
 
-            guard !Task.isCancelled, let url = Self.lookupURL(for: bundleIdentifier) else { return }
+            guard !Task.isCancelled, let url = Self.lookupURL(for: lookupBundleIdentifier) else { return }
             do {
                 var request = URLRequest(url: url)
                 request.timeoutInterval = 8
@@ -126,6 +135,20 @@ final class AppIconLoader: ObservableObject {
     private static func memoryCost(of image: UIImage) -> Int {
         guard let cgImage = image.cgImage else { return 128 * 128 * 4 }
         return cgImage.bytesPerRow * cgImage.height
+    }
+
+    private static func canonicalBundleIdentifier(for bundleIdentifier: String) -> String {
+        let components = bundleIdentifier.split(separator: ".", omittingEmptySubsequences: false)
+        guard let suffix = components.last,
+              suffix.count >= 8,
+              suffix.count <= 12,
+              suffix.contains(where: { $0.isNumber }),
+              suffix.contains(where: { $0.isLetter }),
+              suffix.allSatisfy({ $0.isASCII && ($0.isNumber || ("A"..."Z").contains(String($0))) }),
+              components.count > 2 else {
+            return bundleIdentifier
+        }
+        return components.dropLast().joined(separator: ".")
     }
 
     private static func lookupURL(for bundleIdentifier: String) -> URL? {
