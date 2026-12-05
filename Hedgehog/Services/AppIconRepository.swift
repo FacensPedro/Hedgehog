@@ -86,37 +86,7 @@ final class AppIconLoader: ObservableObject {
                 }
             }
 
-            guard !Task.isCancelled, let url = Self.lookupURL(for: lookupBundleIdentifier) else { return }
-            do {
-                var request = URLRequest(url: url)
-                request.timeoutInterval = 8
-                request.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let response = response as? HTTPURLResponse,
-                      (200..<300).contains(response.statusCode),
-                      let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let results = payload["results"] as? [[String: Any]],
-                      let first = results.first,
-                      let artwork = first["artworkUrl100"] as? String ?? first["artworkUrl512"] as? String,
-                      let artworkURL = URL(string: artwork) else { return }
 
-                let (imageData, imageResponse) = try await URLSession.shared.data(from: artworkURL)
-                guard !Task.isCancelled,
-                      imageData.count <= 1_500_000,
-                      let imageHTTP = imageResponse as? HTTPURLResponse,
-                      (200..<300).contains(imageHTTP.statusCode),
-                      let downloaded = UIImage(data: imageData) else { return }
-
-                Self.memoryCache.setObject(
-                    downloaded,
-                    forKey: bundleIdentifier as NSString,
-                    cost: Self.memoryCost(of: downloaded)
-                )
-                try? await Self.writeCachedData(imageData, to: file)
-                image = downloaded
-            } catch {
-                return
-            }
         }
     }
 
@@ -151,14 +121,6 @@ final class AppIconLoader: ObservableObject {
         return components.dropLast().joined(separator: ".")
     }
 
-    private static func lookupURL(for bundleIdentifier: String) -> URL? {
-        var components = URLComponents(string: "https://itunes.apple.com/lookup")
-        components?.queryItems = [
-            URLQueryItem(name: "bundleId", value: bundleIdentifier),
-            URLQueryItem(name: "entity", value: "software")
-        ]
-        return components?.url
-    }
 
     private static func fileName(for bundleIdentifier: String) -> String {
         Data(bundleIdentifier.utf8).base64EncodedString()
