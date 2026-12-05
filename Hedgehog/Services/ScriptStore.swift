@@ -2,6 +2,7 @@ import Foundation
 
 enum ScriptStore {
     static let maximumScriptBytes = 1_048_576
+    static let bundledScriptNames = ["universal.js", "legacy.js", "Geode.js", "maciOS.js"]
 
     static var directoryURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
