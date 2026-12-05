@@ -176,6 +176,10 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $searchText, prompt: "Search installed apps")
             .onAppear {
+                if SupportedApp.isHedgehog(recentAppBundleIdentifier) {
+                    recentAppBundleIdentifier = ""
+                    recentAppName = ""
+                }
                 if pairingManager.hasPairingFile { jitManager.refreshInstalledApps() }
             }
             .onChange(of: pairingManager.hasPairingFile) { _, hasPairing in
