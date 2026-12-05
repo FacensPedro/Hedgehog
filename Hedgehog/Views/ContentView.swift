@@ -38,12 +38,6 @@ struct ContentView: View {
                 }
                 .tag(Tab.jit)
 
-            ScriptLibraryView()
-                .tabItem {
-                    Label("Scripts", systemImage: "curlybraces")
-                }
-                .tag(Tab.scripts)
-
             DeviceToolsView()
                 .tabItem {
                     Label("Tools", systemImage: "wrench.and.screwdriver")
@@ -57,7 +51,6 @@ struct ContentView: View {
                 .tag(Tab.settings)
         }
         .tint(.accentColor)
-        .preferredColorScheme(.dark)
         .onChange(of: jitManager.statusMessage) { _, message in
             let level: DiagnosticLevel = message.localizedCaseInsensitiveContains("failed") ? .error : .info
             DiagnosticsCenter.shared.record(message, level: level, category: "JIT")
