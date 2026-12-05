@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct DeviceToolsView: View {
-    private enum ToolSection: String, CaseIterable, Identifiable {
+    private enum ToolTab: String, CaseIterable, Identifiable {
         case logs = "Logs"
         case processes = "Processes"
         case signing = "Signing"
@@ -13,7 +13,7 @@ struct DeviceToolsView: View {
 
     @EnvironmentObject private var pairingManager: PairingManager
     @StateObject private var diagnostics = DiagnosticsCenter.shared
-    @State private var selectedSection: ToolSection = .logs
+    @State private var selectedSection: ToolTab = .logs
     @State private var processes: [DeviceProcessInfo] = []
     @State private var isLoadingProcesses = false
     @State private var processError: String?
@@ -29,7 +29,7 @@ struct DeviceToolsView: View {
         NavigationStack {
             VStack(spacing: 12) {
                 Picker("Tools", selection: $selectedSection) {
-                    ForEach(ToolSection.allCases) { section in
+                    ForEach(ToolTab.allCases) { section in
                         Text(section.rawValue).tag(section)
                     }
                 }
@@ -218,7 +218,7 @@ struct DeviceToolsView: View {
 
     private var signingPanel: some View {
         List {
-            ToolSection("Hedgehog signing profile") {
+            Section("Hedgehog signing profile") {
                 if let profile {
                     LabeledContent("Profile", value: profile.name)
                     LabeledContent("Team ID", value: profile.teamIdentifier)
@@ -242,7 +242,7 @@ struct DeviceToolsView: View {
                 }
             }
 
-            ToolSection("Scope") {
+            Section("Scope") {
                 Text("This screen inspects the provisioning profile embedded in Hedgehog. iOS does not expose a public API for reading the signing certificate and expiration date of every other installed app. Their individual expiry dates cannot be reported reliably from this app.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -253,13 +253,13 @@ struct DeviceToolsView: View {
 
     private var compatibilityPanel: some View {
         List {
-            ToolSection("Bundled scripts") {
+            Section("Bundled scripts") {
                 ForEach(bundledScripts, id: \.self) { name in
                     Label(name, systemImage: "doc.text")
                 }
             }
 
-            ToolSection("Imported scripts") {
+            Section("Imported scripts") {
                 let names = ScriptStore.scriptNames()
                 if names.isEmpty {
                     Text("No custom scripts imported")
@@ -281,7 +281,7 @@ struct DeviceToolsView: View {
                 }
             }
 
-            ToolSection("Compatibility protocol") {
+            Section("Compatibility protocol") {
                 LabeledContent("StikDebug URL", value: "Supported")
                 LabeledContent("StikJIT URL", value: "Supported")
                 LabeledContent("Hedgehog URL", value: "Supported")
