@@ -80,7 +80,10 @@ enum RemoteAppLauncher {
                 guard let dictionary = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                       let bundleID = dictionary["CFBundleIdentifier"] as? String,
                       Self.isValidBundleIdentifier(bundleID),
-                      !SupportedApp.isHedgehog(bundleID),
+                      !SupportedApp.isHedgehog(
+                          bundleID,
+                          name: (dictionary["CFBundleDisplayName"] as? String) ?? (dictionary["CFBundleName"] as? String)
+                      ),
                       let entitlements = dictionary["Entitlements"] as? [String: Any],
                       (entitlements["get-task-allow"] as? Bool ?? (entitlements["get-task-allow"] as? NSNumber)?.boolValue ?? false) else {
                     continue
