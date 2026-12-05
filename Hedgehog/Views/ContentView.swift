@@ -16,6 +16,8 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var isShowingPairingImporter = false
     @State private var importError: String?
+    @AppStorage("recentAppBundleIdentifier") private var recentAppBundleIdentifier = ""
+    @AppStorage("recentAppName") private var recentAppName = ""
 
     private let surfaceColor = Color(uiColor: .secondarySystemBackground)
 
@@ -118,13 +120,8 @@ struct ContentView: View {
         NavigationStack {
             List {
                 Section {
-                    pairingPanel
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-
-                    statusPanel
-                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+                    recentAppPanel
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
@@ -147,6 +144,8 @@ struct ContentView: View {
                     }
                     ForEach(filteredApps) { app in
                         Button {
+                            recentAppBundleIdentifier = app.bundleIdentifier
+                            recentAppName = app.name
                             jitManager.enableJIT(for: app)
                         } label: {
                             HStack(spacing: 14) {
@@ -223,103 +222,102 @@ struct ContentView: View {
         }
     }
 
-    private var pairingPanel: some View {
+    private var recentAppPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: pairingManager.hasPairingFile ? "checkmark.shield.fill" : "iphone.slash")
-                    .font(.title3)
-                    .foregroundStyle(pairingManager.hasPairingFile ? .green : .secondary)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pairingManager.hasPairingFile ? "Device connected" : "Pair your device")
-                        .font(.headline)
-                    Text(pairingManager.statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
+            HStack {
+                Text("Recently opened")
+                    .font(.headline)
                 Spacer()
-
-                if pairingManager.isPairing {
+                if jitManager.isProcessing {
                     ProgressView()
                 }
             }
 
-            if let deviceName = pairingManager.pairedDeviceName {
-                Label(
-                    [deviceName, pairingManager.pairedDeviceModel ?? ""]
-                        .filter { !$0.isEmpty }
-                        .joined(separator: " · "),
-                    systemImage: "desktopcomputer"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if recentAppBundleIdentifier.isEmpty {
+                HStack(spacing: 12) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 52, height: 52)
+                        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 13))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("No recently opened apps")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Apps you select for JIT will appear here.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    AppIconView(bundleIdentifier: recentAppBundleIdentifier, size: 52)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(recentAppName.isEmpty ? recentAppBundleIdentifier : recentAppName)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(recentAppBundleIdentifier)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        let app = SupportedApp(
+                            name: recentAppName.isEmpty ? recentAppBundleIdentifier : recentAppName,
+                            bundleIdentifier: recentAppBundleIdentifier,
+                            urlScheme: ""
+                        )
+                        jitManager.enableJIT(for: app)
+                    } label: {
+                        Image(systemName: "bolt.fill")
+                            .font(.headline)
+                            .frame(width: 38, height: 38)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(jitManager.isProcessing || !pairingManager.hasPairingFile)
+                    .accessibilityLabel("Enable JIT for recently opened app")
+                }
             }
 
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(pairingManager.hasPairingFile ? .green : .orange)
+                    .frame(width: 7, height: 7)
+                Text(pairingManager.hasPairingFile ? "Device paired" : "Device not paired")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !pairingManager.hasPairingFile {
+                    Button("Pair device") {
+                        pairingManager.startOnDevicePairing()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .disabled(pairingManager.isPairing)
+                }
+            }
+            if pairingManager.isPairing || !pairingManager.statusMessage.isEmpty {
+                Text(pairingManager.statusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
             if let pin = pairingManager.pinCode {
                 Text(pin)
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .font(.system(size: 25, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
             }
-
-            HStack(spacing: 10) {
-                Button {
-                    pairingManager.startOnDevicePairing()
-                } label: {
-                    Label(pairingManager.isPairing ? "Pairing…" : "Pair device", systemImage: "link")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(pairingManager.isPairing || pairingManager.hasPairingFile)
-
-                if pairingManager.hasPairingFile {
-                    if let exportURL = pairingManager.exportURL {
-                        ShareLink(item: exportURL) {
-                            Image(systemName: "square.and.arrow.up")
-                                .frame(minWidth: 38, minHeight: 34)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("Share pairing file")
-                    }
-                } else {
-                    Button {
-                        isShowingPairingImporter = true
-                    } label: {
-                        Label("Import", systemImage: "square.and.arrow.down")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
+            if jitManager.isProcessing || jitManager.statusMessage != "Idle" {
+                Text(jitManager.statusMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(surfaceColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var statusPanel: some View {
-        HStack(spacing: 10) {
-            if jitManager.isProcessing {
-                ProgressView()
-            } else {
-                Circle()
-                    .fill(jitManager.statusMessage.localizedCaseInsensitiveContains("failed") ? .red : .secondary)
-                    .frame(width: 8, height: 8)
-            }
-
-            Text(jitManager.statusMessage)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var externalRequestTitle: String {
