@@ -15,13 +15,10 @@ enum AutoScriptAssignments {
                 "MeloCafé",
                 "Manic EMU",
                 "DukeX",
-                "TachyonU",
-                "touchHLE",
-                "HyperHLE",
                 "Applesauce",
                 "RPCS3",
-                "AetherPS4",
-                "Husk"
+                "Madeira",
+                "iDeck"
             ],
             scriptName: "universal.js"
         ),
