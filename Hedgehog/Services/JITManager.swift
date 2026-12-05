@@ -80,7 +80,7 @@ final class JITManager: ObservableObject {
                 self.isLoadingApps = false
                 switch result {
                 case .success(let apps):
-                    let eligibleApps = apps.filter { !SupportedApp.isHedgehog($0.bundleIdentifier) }
+                    let eligibleApps = apps.filter { !SupportedApp.isHedgehog($0) }
                     self.installedApps = eligibleApps
                     self.statusMessage = eligibleApps.isEmpty
                         ? "No JIT-enabled apps were found on the paired device"
