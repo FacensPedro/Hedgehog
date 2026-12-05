@@ -8,6 +8,18 @@ struct SupportedApp: Identifiable, Hashable {
 }
 
 extension SupportedApp {
+    static let iDeckBundleIdentifier = "com.ideck.ideck"
+    static let iDeckScheme = "ideck"
+
+    /// iDeck, also as re-signed by sideloaders that append a suffix to the identifier.
+    static func isIDeck(_ bundleIdentifier: String) -> Bool {
+        bundleIdentifier == iDeckBundleIdentifier ||
+        bundleIdentifier.hasPrefix(iDeckBundleIdentifier + ".")
+    }
+
+    /// The URL scheme without "://", as a callback is given.
+    var callbackScheme: String { String(urlScheme.prefix { $0 != ":" }) }
+
     static let defaultList: [SupportedApp] = [
         SupportedApp(name: "DolphiniOS", bundleIdentifier: "me.oatmealdome.DolphiniOS", urlScheme: "dolphinios://"),
         SupportedApp(name: "UTM", bundleIdentifier: "com.utmapp.UTM", urlScheme: "utm://"),

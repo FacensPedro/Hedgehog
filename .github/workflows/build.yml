@@ -51,6 +51,15 @@ jobs:
           test -f "$APP/universal.js"
           test -f "$APP/legacy.js"
           plutil -lint "$APP/Info.plist"
+          # The built app, not the source file: these were lost while XcodeGen rewrote it.
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist"; }
+          schemes="$(plist CFBundleURLTypes)"
+          for scheme in hedgehog stikdebug stikjit; do grep -qw "$scheme" <<<"$schemes"; done
+          grep -qw audio <<<"$(plist UIBackgroundModes)"
+          plist NSLocalNetworkUsageDescription >/dev/null
+          plist NSBonjourServices >/dev/null
+          test -f "$APP/Assets.car"
+          test -f "$APP/PrivacyInfo.xcprivacy"
 
       - name: Package IPA
         run: |

@@ -40,7 +40,7 @@ stikdebug://kill-process?pid=<process id>
 stikdebug://kill-process?name=<process executable name>
 ```
 
-Hedgehog automatically accepts the dedicated `hedgehog://enable-jit` handoff from iDeck. Requests received through the StikDebug aliases, and all external launch or process-termination requests, still require confirmation.
+Hedgehog automatically accepts the dedicated `hedgehog://enable-jit` handoff from iDeck. Once the debugger is attached it returns to iDeck (`callback=ideck`) and stays running in the background, with silent audio, until the JIT session ends. Requests received through the StikDebug aliases, and all external launch or process-termination requests, still require confirmation.
 
 Custom scripts can be imported from the Scripts toolbar action. They are stored under `Documents/Scripts`, limited to 1 MB, and can be requested by filename through the StikDebug `script-name` parameter.
 

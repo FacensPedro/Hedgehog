@@ -105,7 +105,18 @@ struct StikDebugRequest: Identifiable, Equatable {
             processID: nil,
             scriptDataBase64: nil,
             scriptName: nil,
-            callbackScheme: isValidCallbackScheme(app.urlScheme) ? app.urlScheme : nil
+            callbackScheme: isValidCallbackScheme(app.callbackScheme) ? app.callbackScheme : nil
+        )
+    }
+
+    func returning(to scheme: String) -> StikDebugRequest {
+        StikDebugRequest(
+            action: action,
+            bundleIdentifier: bundleIdentifier,
+            processID: processID,
+            scriptDataBase64: scriptDataBase64,
+            scriptName: scriptName,
+            callbackScheme: scheme
         )
     }
 

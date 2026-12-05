@@ -71,5 +71,33 @@ if old not in source:
     raise SystemExit("StikJIT ScriptRunner batching block did not match the pinned 2.0.1 source")
 
 source = source.replace(old, new, 1)
+
+
+def patch(source, old, new, what):
+    if source.count(old) != 1:
+        raise SystemExit(f"StikJIT ScriptRunner {what} block did not match the pinned 2.0.1 source")
+    return source.replace(old, new, 1)
+
+
+# Hedgehog returns to the target app as soon as the debugger is attached: the script
+# itself only returns when the session ends.
+source = patch(source, """            return self.sendCommand(command) ?? ""
+""", """            let response = self.sendCommand(command)
+            if command.hasPrefix("vAttach;"), response?.hasPrefix("T") == true {
+                self.progress("hedgehog:attached")
+            }
+            return response ?? ""
+""", "send_command")
+
+# A lost debug connection ends the script. It otherwise kept asking a dead connection
+# for the next stop, for ever, and no other JIT request could start.
+source = patch(source, """            recordExecutionError(IdeviceFFI.consume(error, fallback: "send_command"))
+            return nil
+""", """            recordExecutionError(IdeviceFFI.consume(error, fallback: "send_command"))
+            if let current = JSContext.current() {
+                current.exception = JSValue(newErrorFromMessage: "debug connection lost", in: current)
+            }
+            return nil
+""", "connection error")
 source_path.write_text(source, encoding="utf-8")
 print("Applied bounded-memory JIT page-command batching (maximum 128 pages / 2,432 bytes per batch).")
