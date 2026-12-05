@@ -18,7 +18,7 @@ struct ProvisioningProfileInfo {
             return nil
         }
         let data = try Data(contentsOf: url)
-        var decoder: CMSDecoder?
+        var decoder: CMSDecoderRef?
         guard CMSDecoderCreate(&decoder) == errSecSuccess, let decoder else {
             throw ProvisioningProfileError.cannotDecode
         }
