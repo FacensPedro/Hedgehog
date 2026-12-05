@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 import UIKit
 
+private let appIconFetchSemaphore = DispatchSemaphore(value: 3)
+
 @MainActor
 final class AppIconLoader: ObservableObject {
     @Published private(set) var image: UIImage?
@@ -44,6 +46,35 @@ final class AppIconLoader: ObservableObject {
                 )
                 image = cachedImage
                 return
+            }
+
+            if PairingFileStore.exists {
+                let deviceImage = await Task.detached(priority: .utility) { () -> UIImage? in
+                    appIconFetchSemaphore.wait()
+                    defer { appIconFetchSemaphore.signal() }
+                    guard let pairingURL = try? PairingFileStore.validatedURL(),
+                          let endpoint = try? DeviceConnectionSettings.currentEndpoint() else {
+                        return nil
+                    }
+                    return try? RemoteAppLauncher.getAppIcon(
+                        bundleIdentifier: bundleIdentifier,
+                        pairingFile: pairingURL,
+                        endpoint: endpoint
+                    )
+                }.value
+
+                if let deviceImage, let imageData = deviceImage.pngData() {
+                    Self.memoryCache.setObject(
+                        deviceImage,
+                        forKey: bundleIdentifier as NSString,
+                        cost: Self.memoryCost(of: deviceImage)
+                    )
+                    if imageData.count <= 1_500_000 {
+                        try? await Self.writeCachedData(imageData, to: file)
+                    }
+                    image = deviceImage
+                    return
+                }
             }
 
             guard !Task.isCancelled, let url = Self.lookupURL(for: bundleIdentifier) else { return }
