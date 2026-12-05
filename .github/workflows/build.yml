@@ -52,6 +52,8 @@ jobs:
           test -f "$APP/legacy.js"
           test -f "$APP/Geode.js"
           test -f "$APP/maciOS.js"
+          node --check StikJITDependency/Scripts/universal.js
+          node --check StikJITDependency/Scripts/legacy.js
           node --check Hedgehog/Resources/Scripts/Geode.js
           node --check Hedgehog/Resources/Scripts/maciOS.js
           plutil -lint "$APP/Info.plist"
