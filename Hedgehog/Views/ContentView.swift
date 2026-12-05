@@ -150,12 +150,7 @@ struct ContentView: View {
                             jitManager.enableJIT(for: app)
                         } label: {
                             HStack(spacing: 14) {
-                                Image(systemName: "app.fill")
-                                    .font(.system(size: 21))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 38, height: 38)
-                                    .background(Color(uiColor: .tertiarySystemBackground))
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                AppIconView(bundleIdentifier: app.bundleIdentifier, size: 48)
 
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(app.name)
