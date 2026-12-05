@@ -7,8 +7,7 @@ struct ScriptLibraryView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section {
                     ForEach(ScriptStore.bundledScriptNames, id: \.self) { name in
                         HStack(spacing: 12) {
@@ -121,7 +120,6 @@ struct ScriptLibraryView: View {
                 Text(errorMessage ?? "")
             }
             .onAppear(perform: refresh)
-        }
     }
 
     private func remove(_ name: String) {
