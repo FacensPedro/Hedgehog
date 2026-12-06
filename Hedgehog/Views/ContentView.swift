@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var isShowingPairingImporter = false
     @State private var importError: String?
+    @State private var isShowingInitialConnectionError = false
+    @AppStorage("didShowInitialConnectionPrompt") private var didShowInitialConnectionPrompt = false
     @AppStorage("recentAppBundleIdentifier") private var recentAppBundleIdentifier = ""
     @AppStorage("recentAppName") private var recentAppName = ""
 
@@ -50,6 +52,25 @@ struct ContentView: View {
                 .tag(Tab.settings)
         }
         .tint(.accentColor)
+        .onAppear {
+            guard !didShowInitialConnectionPrompt else { return }
+            didShowInitialConnectionPrompt = true
+            if !pairingManager.hasPairingFile {
+                isShowingInitialConnectionError = true
+            }
+        }
+        .alert("Connection Error", isPresented: $isShowingInitialConnectionError) {
+            Button("Cancel", role: .cancel) {}
+            Button("Try Again") {
+                if pairingManager.hasPairingFile {
+                    jitManager.refreshInstalledApps()
+                } else {
+                    pairingManager.startOnDevicePairing()
+                }
+            }
+        } message: {
+            Text(initialConnectionMessage)
+        }
         .onChange(of: jitManager.statusMessage) { _, message in
             let level: DiagnosticLevel = message.localizedCaseInsensitiveContains("failed") ? .error : .info
             DiagnosticsCenter.shared.record(message, level: level, category: "JIT")
@@ -314,6 +335,13 @@ struct ContentView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(surfaceColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var initialConnectionMessage: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
+        let systemVersion = UIDevice.current.systemVersion
+        let deviceModel = UIDevice.current.localizedModel
+        return "Pairing file unavailable.\\nGenerate and place a new pairing file using Settings → Pair a Device, or iloader.\\n\\n\\(version)\\niOS/iPadOS \\(systemVersion)\\n\\(deviceModel)"
     }
 
     private var externalRequestTitle: String {
