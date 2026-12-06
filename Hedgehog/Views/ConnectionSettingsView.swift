@@ -24,8 +24,6 @@ struct ConnectionSettingsView: View {
                             systemImage: pairingManager.isPairing ? "xmark.circle" : "iphone.gen3.radiowaves.left.and.right"
                         )
                     }
-                    .disabled(pairingManager.isPairing && pairingManager.pinCode != nil)
-
                     if pairingManager.isPairing || !pairingManager.statusMessage.isEmpty {
                         Text(pairingManager.statusMessage)
                             .font(.footnote)
