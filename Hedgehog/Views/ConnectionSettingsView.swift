@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ConnectionSettingsView: View {
+    @EnvironmentObject private var pairingManager: PairingManager
     @AppStorage(DeviceConnectionSettings.addressKey) private var targetAddress = DeviceConnectionSettings.defaultAddress
     @AppStorage(DeviceConnectionSettings.portKey) private var remotePairingPort = ""
 
@@ -10,6 +11,36 @@ struct ConnectionSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button {
+                        if pairingManager.isPairing {
+                            pairingManager.cancelPairing()
+                        } else {
+                            pairingManager.startOnDevicePairing()
+                        }
+                    } label: {
+                        Label(
+                            pairingManager.isPairing ? "Cancel Pairing" : "Pair a Device",
+                            systemImage: pairingManager.isPairing ? "xmark.circle" : "iphone.gen3.radiowaves.left.and.right"
+                        )
+                    }
+                    .disabled(pairingManager.isPairing && pairingManager.pinCode != nil)
+
+                    if pairingManager.isPairing || !pairingManager.statusMessage.isEmpty {
+                        Text(pairingManager.statusMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let pin = pairingManager.pinCode {
+                        Text(pin)
+                            .font(.title2.monospacedDigit().weight(.semibold))
+                    }
+                } header: {
+                    Text("Pair a Device")
+                } footer: {
+                    Text("Create a StikDebug-compatible pairing file with a nearby iPhone or iPad. You can also import an existing pairing file.")
+                }
+
                 Section {
                     TextField("IPv4 address", text: $targetAddress)
                         .textInputAutocapitalization(.never)
