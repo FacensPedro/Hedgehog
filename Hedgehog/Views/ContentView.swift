@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     private enum Tab: Hashable {
         case jit
-        case scripts
         case tools
         case settings
     }
@@ -22,7 +21,7 @@ struct ContentView: View {
     private let surfaceColor = Color(uiColor: .secondarySystemBackground)
 
     private var filteredApps: [SupportedApp] {
-        let apps = jitManager.installedApps
+        let apps = jitManager.installedApps.filter { !SupportedApp.isHedgehog($0) }
         guard !searchText.isEmpty else { return apps }
         return apps.filter {
             $0.name.localizedCaseInsensitiveContains(searchText) ||
@@ -38,12 +37,6 @@ struct ContentView: View {
                 }
                 .tag(Tab.jit)
 
-            ScriptLibraryView()
-                .tabItem {
-                    Label("Scripts", systemImage: "curlybraces")
-                }
-                .tag(Tab.scripts)
-
             DeviceToolsView()
                 .tabItem {
                     Label("Tools", systemImage: "wrench.and.screwdriver")
@@ -57,7 +50,6 @@ struct ContentView: View {
                 .tag(Tab.settings)
         }
         .tint(.accentColor)
-        .preferredColorScheme(.dark)
         .onChange(of: jitManager.statusMessage) { _, message in
             let level: DiagnosticLevel = message.localizedCaseInsensitiveContains("failed") ? .error : .info
             DiagnosticsCenter.shared.record(message, level: level, category: "JIT")
@@ -184,6 +176,10 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $searchText, prompt: "Search installed apps")
             .onAppear {
+                if SupportedApp.isHedgehog(recentAppBundleIdentifier, name: recentAppName) {
+                    recentAppBundleIdentifier = ""
+                    recentAppName = ""
+                }
                 if pairingManager.hasPairingFile { jitManager.refreshInstalledApps() }
             }
             .onChange(of: pairingManager.hasPairingFile) { _, hasPairing in
