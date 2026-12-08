@@ -17,6 +17,30 @@ final class JITManager: ObservableObject {
     private var activeOperationID: UUID?
     /// The callback of the running JIT request, opened once: on attach.
     private var pendingCallback: String?
+    private var memoryWarningObserver: NSObjectProtocol?
+
+    init() {
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.releaseTransientMemory()
+            }
+        }
+    }
+
+    deinit {
+        if let memoryWarningObserver {
+            NotificationCenter.default.removeObserver(memoryWarningObserver)
+        }
+    }
+
+    private func releaseTransientMemory() {
+        installedApps.removeAll(keepingCapacity: false)
+        AppIconLoader.purgeMemoryCache()
+    }
 
     func handleIncomingURL(_ url: URL) {
         guard let request = StikDebugRequest.parse(url) else {
@@ -104,6 +128,7 @@ final class JITManager: ObservableObject {
         isProcessing = true
         statusMessage = "Validating pairing and script…"
         pendingCallback = request.callbackScheme
+        releaseTransientMemory()
         // The script answers the target's JIT requests while the target is in front,
         // so Hedgehog has to keep running in the background for the whole session.
         let keptAlive = PairingBackgroundAudioKeepAlive.shared.requestStart()
@@ -206,6 +231,9 @@ final class JITManager: ObservableObject {
                     self.openPendingCallback()
                 case .failure(let error):
                     self.statusMessage = "JIT failed: \(error.localizedDescription)"
+                }
+                if PairingFileStore.exists {
+                    self.refreshInstalledApps()
                 }
             }
         }
