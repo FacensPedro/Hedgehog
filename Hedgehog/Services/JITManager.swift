@@ -36,6 +36,10 @@ final class JITManager: ObservableObject {
             return
         }
         pendingExternalRequest = request
+        if case .enableJIT = request.action,
+           !(UserDefaults.standard.object(forKey: "confirmExternalJITLinks") as? Bool ?? true) {
+            approveExternalRequest()
+        }
     }
 
     func approveExternalRequest() {
