@@ -64,7 +64,7 @@ final class PairingBackgroundAudioKeepAlive {
                   format.channelCount > 0,
                   let buffer = AVAudioPCMBuffer(
                     pcmFormat: format,
-                    frameCapacity: AVAudioFrameCount(format.sampleRate)
+                    frameCapacity: AVAudioFrameCount(max(1, Int(format.sampleRate / 10)))
                   ) else {
                 throw PairingAudioError.invalidAudioFormat
             }
