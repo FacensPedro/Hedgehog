@@ -1,69 +1,147 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ConnectionSettingsView: View {
     @EnvironmentObject private var pairingManager: PairingManager
     @AppStorage(DeviceConnectionSettings.addressKey) private var targetAddress = DeviceConnectionSettings.defaultAddress
     @AppStorage(DeviceConnectionSettings.portKey) private var remotePairingPort = ""
+    @AppStorage("silentAudioKeepAliveEnabled") private var silentAudioEnabled = true
+    @AppStorage("confirmExternalJITLinks") private var confirmExternalJITLinks = true
 
+    @State private var isShowingPairingImporter = false
+    @State private var importError: String?
     @State private var validationMessage: String?
-    @State private var saveStatus: String?
+
+    private let accent = Color.accentColor
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
-                    Button {
-                        if pairingManager.isPairing {
-                            pairingManager.cancelPairing()
-                        } else {
-                            pairingManager.startOnDevicePairing()
-                        }
-                    } label: {
-                        Label(
-                            pairingManager.isPairing ? "Cancel Pairing" : "Pair a Device",
-                            systemImage: pairingManager.isPairing ? "xmark.circle" : "iphone.gen3.radiowaves.left.and.right"
-                        )
-                    }
-                    if pairingManager.isPairing || !pairingManager.statusMessage.isEmpty {
-                        Text(pairingManager.statusMessage)
+                    VStack(spacing: 10) {
+                        Image("AppIcon")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 88, height: 88)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        Text("Hedgehog")
+                            .font(.title2.weight(.semibold))
+                        Text("Lightweight JIT enabler")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    if let pin = pairingManager.pinCode {
-                        Text(pin)
-                            .font(.title2.monospacedDigit().weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                    .listRowBackground(Color.clear)
+
+                    Link(destination: URL(string: "https://github.com/FacensPedro/Hedgehog")!) {
+                        Label("Star on GitHub", systemImage: "star")
+                            .foregroundStyle(accent)
                     }
-                } header: {
-                    Text("Pair a Device")
-                } footer: {
-                    Text("Create a StikDebug-compatible pairing file with a nearby iPhone or iPad. You can also import an existing pairing file.")
+                }
+
+                Section("Pairing File") {
+                    Button {
+                        pairingManager.startOnDevicePairing()
+                    } label: {
+                        Label("Pair a Device", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                    .disabled(pairingManager.isPairing)
+
+                    Button {
+                        isShowingPairingImporter = true
+                    } label: {
+                        Label("Import Pairing File", systemImage: "doc.badge.plus")
+                    }
+
+                    if pairingManager.isPairing || !pairingManager.statusMessage.isEmpty {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(pairingManager.hasPairingFile ? .green : .secondary)
+                                .frame(width: 7, height: 7)
+                            Text(pairingManager.statusMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            if pairingManager.isPairing {
+                                Button("Cancel", role: .destructive) {
+                                    pairingManager.cancelPairing()
+                                }
+                                .font(.footnote)
+                            }
+                        }
+                    }
+                    if let pin = pairingManager.pinCode {
+                        LabeledContent("Pairing PIN", value: pin)
+                            .font(.title3.monospacedDigit())
+                    }
                 }
 
                 Section {
-                    TextField("IPv4 address", text: $targetAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.decimalPad)
-
-                    TextField("Remote Pairing port", text: $remotePairingPort)
-                        .keyboardType(.numberPad)
+                    Toggle(isOn: $silentAudioEnabled) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Silent Audio")
+                            Text("Plays inaudible audio so iOS keeps Hedgehog running during JIT and pairing sessions.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .onChange(of: silentAudioEnabled) { _, enabled in
+                        PairingBackgroundAudioKeepAlive.shared.setEnabled(enabled)
+                    }
                 } header: {
-                    Text("Device Connection")
-                } footer: {
-                    Text("The default address is 10.7.0.1. Leave the port empty to discover it automatically through Bonjour. Set a port only when automatic discovery is unavailable.")
+                    Text("Background Keep-Alive")
                 }
 
-                if let validationMessage {
-                    Section {
-                        Label(validationMessage, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                Section("Behavior") {
+                    Toggle(isOn: $confirmExternalJITLinks) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Confirm JIT Links")
+                            Text("Ask before external links enable JIT or run scripts.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
-                if let saveStatus {
-                    Section {
-                        Label(saveStatus, systemImage: "checkmark.circle")
-                            .foregroundStyle(.green)
+                Section {
+                    HStack {
+                        Text("Target Device IP")
+                        Spacer()
+                        TextField("10.7.0.1", text: $targetAddress)
+                            .multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.decimalPad)
+                            .frame(maxWidth: 180)
+                    }
+
+                    HStack {
+                        Text("Remote Pairing Port")
+                        Spacer()
+                        TextField("Bonjour (49152)", text: $remotePairingPort)
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.numberPad)
+                            .frame(maxWidth: 180)
+                    }
+
+                    if let validationMessage {
+                        Label(validationMessage, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Advanced")
+                } footer: {
+                    Text("Leave the port empty to discover it automatically through Bonjour. Changes are saved on this device.")
+                }
+
+                Section("Help") {
+                    Link(destination: URL(string: "https://github.com/FacensPedro/Hedgehog")!) {
+                        Label("Hedgehog Documentation", systemImage: "questionmark.circle")
+                    }
+                    Link(destination: URL(string: "https://github.com/StikDebug/StikDebug")!) {
+                        Label("StikDebug Compatibility", systemImage: "globe")
                     }
                 }
 
@@ -71,45 +149,80 @@ struct ConnectionSettingsView: View {
                     Button("Restore Defaults", role: .destructive) {
                         targetAddress = DeviceConnectionSettings.defaultAddress
                         remotePairingPort = ""
+                        silentAudioEnabled = true
+                        confirmExternalJITLinks = true
+                        PairingBackgroundAudioKeepAlive.shared.setEnabled(true)
                         validationMessage = nil
-                        saveStatus = "Default connection settings restored."
                     }
-                } footer: {
-                    Text("Connection settings are stored locally on this device.")
+                }
+
+                Section {
+                    HStack {
+                        Spacer()
+                        Text(versionFooter)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") {
-                        saveSettings()
+            .navigationBarTitleDisplayMode(.inline)
+            .fileImporter(
+                isPresented: $isShowingPairingImporter,
+                allowedContentTypes: PairingFileStore.supportedContentTypes,
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    do {
+                        try pairingManager.importPairingFile(from: url)
+                        importError = nil
+                    } catch {
+                        importError = error.localizedDescription
                     }
-                    .fontWeight(.semibold)
+                case .failure(let error):
+                    importError = error.localizedDescription
                 }
             }
+            .alert("Pairing File Import Failed", isPresented: Binding(
+                get: { importError != nil },
+                set: { if !$0 { importError = nil } }
+            )) {
+                Button("OK", role: .cancel) { importError = nil }
+            } message: {
+                Text(importError ?? "")
+            }
+            .onAppear {
+                PairingBackgroundAudioKeepAlive.shared.setEnabled(silentAudioEnabled)
+                validateConnectionSettings()
+            }
+            .onChange(of: targetAddress) { _, _ in validateConnectionSettings() }
+            .onChange(of: remotePairingPort) { _, _ in validateConnectionSettings() }
         }
     }
 
-    private func saveSettings() {
-        let normalizedAddress = targetAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard DeviceConnectionSettings.isValidIPv4(normalizedAddress) else {
+    private var versionFooter: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let os = UIDevice.current.systemVersion
+        return "Version \(version) · iOS \(os)"
+    }
+
+    private func validateConnectionSettings() {
+        let address = targetAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let port = remotePairingPort.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard DeviceConnectionSettings.isValidIPv4(address) else {
             validationMessage = "Enter a valid IPv4 address."
-            saveStatus = nil
             return
         }
-
-        let normalizedPort = remotePairingPort.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !normalizedPort.isEmpty &&
-            (UInt16(normalizedPort) == nil || UInt16(normalizedPort) == 0) {
-            validationMessage = "The port must be a number from 1 to 65535."
-            saveStatus = nil
+        if !port.isEmpty && (UInt16(port) == nil || UInt16(port) == 0) {
+            validationMessage = "Port must be between 1 and 65535."
             return
         }
-
-        targetAddress = normalizedAddress
-        remotePairingPort = normalizedPort
         validationMessage = nil
-        saveStatus = "Connection settings saved."
     }
 }
