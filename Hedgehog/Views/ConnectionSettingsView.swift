@@ -19,11 +19,11 @@ struct ConnectionSettingsView: View {
             List {
                 Section {
                     VStack(spacing: 10) {
-                        Image(systemName: "bolt.square.fill")
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, accent.gradient)
-                            .font(.system(size: 76))
-                            .frame(height: 88)
+                        Image("AppIcon")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 88, height: 88)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         Text("Hedgehog")
                             .font(.title2.weight(.semibold))
                         Text("Lightweight JIT enabler")
