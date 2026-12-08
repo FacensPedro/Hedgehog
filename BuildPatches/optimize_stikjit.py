@@ -99,5 +99,23 @@ source = patch(source, """            recordExecutionError(IdeviceFFI.consume(er
             }
             return nil
 """, "connection error")
+# Avoid flooding the main queue with per-breakpoint JavaScript log callbacks.
+# Preserve initial context, periodic updates, and all warning/error messages.
+source = patch(source, """        let log: @convention(block) (JSValue?) -> Void = { [weak self] value in
+            self?.progress(value?.toString() ?? "")
+        }
+""", """        var logMessageCount = 0
+        let log: @convention(block) (JSValue?) -> Void = { [weak self] value in
+            guard let self else { return }
+            logMessageCount += 1
+            let message = value?.toString() ?? ""
+            let normalized = message.lowercased()
+            let isImportant = normalized.contains("error") || normalized.contains("failed") || normalized.contains("warning")
+            if logMessageCount <= 8 || logMessageCount.isMultiple(of: 64) || isImportant {
+                self.progress(message)
+            }
+        }
+""", "JavaScript log throttling")
+
 source_path.write_text(source, encoding="utf-8")
 print("Applied bounded-memory JIT page-command batching (maximum 128 pages / 2,432 bytes per batch).")

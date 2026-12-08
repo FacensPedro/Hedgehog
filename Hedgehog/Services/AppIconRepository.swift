@@ -22,6 +22,10 @@ final class AppIconLoader: ObservableObject {
         return directory
     }()
 
+    static func purgeMemoryCache() {
+        memoryCache.removeAllObjects()
+    }
+
     private let bundleIdentifier: String
     private var loadTask: Task<Void, Never>?
 
