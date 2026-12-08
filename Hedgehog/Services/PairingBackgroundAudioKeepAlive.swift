@@ -10,6 +10,7 @@ final class PairingBackgroundAudioKeepAlive {
     private var player: AVAudioPlayerNode?
     private var healthCheckTimer: Timer?
     private var activityCount = 0
+    private var isEnabled = UserDefaults.standard.object(forKey: "silentAudioKeepAliveEnabled") as? Bool ?? true
     private var interruptionObserver: NSObjectProtocol?
     private var resetObserver: NSObjectProtocol?
 
@@ -35,8 +36,20 @@ final class PairingBackgroundAudioKeepAlive {
         }
     }
 
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "silentAudioKeepAliveEnabled")
+        guard activityCount > 0 else { return }
+        if enabled {
+            _ = startEngine()
+        } else {
+            stopEngine()
+        }
+    }
+
     @discardableResult
     func requestStart() -> Bool {
+        guard isEnabled else { return false }
         activityCount += 1
         guard activityCount == 1 else {
             recoverIfNeeded()
@@ -133,7 +146,7 @@ final class PairingBackgroundAudioKeepAlive {
     }
 
     private func recoverIfNeeded() {
-        guard activityCount > 0,
+        guard isEnabled, activityCount > 0,
               let engine,
               let player,
               !engine.isRunning || !player.isPlaying else { return }
@@ -150,14 +163,14 @@ final class PairingBackgroundAudioKeepAlive {
     }
 
     private func handleInterruption(_ notification: Notification) {
-        guard activityCount > 0,
+        guard isEnabled, activityCount > 0,
               let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               AVAudioSession.InterruptionType(rawValue: rawType) == .ended else { return }
         recoverIfNeeded()
     }
 
     private func restartAfterMediaReset() {
-        guard activityCount > 0 else { return }
+        guard isEnabled, activityCount > 0 else { return }
         stopEngine()
         _ = startEngine()
     }
